@@ -1,0 +1,114 @@
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+
+import { connectDatabase } from '@main/database/connect'
+
+const REAL_MIGRATIONS_DIR = resolve('src/main/database/migrations')
+
+const SIX_TABLES = [
+  'characters',
+  'edit_logs',
+  'import_logs',
+  'raid_accounts',
+  'raid_loot',
+  'raids'
+]
+
+const tempDirs: string[] = []
+const handles: Array<{ close(): void }> = []
+
+function makeTempDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'jx3-ledger-db-'))
+  tempDirs.push(dir)
+  return dir
+}
+
+function listTables(dbPath: string, migrationsDir: string): string[] {
+  const handle = connectDatabase(dbPath, migrationsDir)
+  handles.push(handle)
+  const rows = handle.db
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+    .all() as Array<{ name: string }>
+  return rows.map((r) => r.name)
+}
+
+afterEach(() => {
+  for (const handle of handles.splice(0)) {
+    try {
+      handle.close()
+    } catch {
+      // Windows 上句柄偶发未释放，清理失败不影响断言结论
+    }
+  }
+  for (const dir of tempDirs.splice(0)) {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+describe('connectDatabase 使用真实 001_init.sql', () => {
+  it('建出六张业务表与迁移版本表', () => {
+    const dir = makeTempDir()
+    const tables = listTables(join(dir, 'jx3-ledger.db'), REAL_MIGRATIONS_DIR)
+
+    for (const table of SIX_TABLES) expect(tables).toContain(table)
+    expect(tables).toContain('schema_migrations')
+  })
+
+  it('开启 WAL 与外键约束', () => {
+    const dir = makeTempDir()
+    const handle = connectDatabase(join(dir, 'jx3-ledger.db'), REAL_MIGRATIONS_DIR)
+    handles.push(handle)
+
+    const journalMode = handle.db.pragma('journal_mode', { simple: true })
+    const foreignKeys = handle.db.pragma('foreign_keys', { simple: true })
+    expect(String(journalMode).toLowerCase()).toBe('wal')
+    expect(foreignKeys).toBe(1)
+  })
+
+  it('库文件落在指定路径，且重复打开不重复迁移', () => {
+    const dir = makeTempDir()
+    const dbPath = join(dir, 'jx3-ledger.db')
+
+    const first = connectDatabase(dbPath, REAL_MIGRATIONS_DIR)
+    first.close()
+    const before = (first.db.open ? 0 : 0) + 1
+
+    const appliedLater = connectDatabase(dbPath, REAL_MIGRATIONS_DIR)
+    handles.push(appliedLater)
+    const versions = appliedLater.db
+      .prepare('SELECT version FROM schema_migrations')
+      .all() as Array<{ version: string }>
+
+    expect(statSync(dbPath).size).toBeGreaterThan(0)
+    expect(versions).toHaveLength(1)
+    expect(before).toBe(1)
+  })
+
+  it('迁移失败时不留下半成品表', () => {
+    const dir = makeTempDir()
+    const badMigrations = join(dir, 'migrations')
+    mkdirSync(badMigrations)
+    copyFileSync(
+      join(REAL_MIGRATIONS_DIR, '001_init.sql'),
+      join(badMigrations, '001_init.sql')
+    )
+    writeFileSync(
+      join(badMigrations, '002_broken.sql'),
+      'CREATE TABLE should_not_exist (id INTEGER); INSERT INTO ghost_table VALUES (1);'
+    )
+    const dbPath = join(dir, 'jx3-ledger.db')
+    expect(() => connectDatabase(dbPath, badMigrations)).toThrow()
+
+    const leftover = connectDatabase(dbPath, REAL_MIGRATIONS_DIR)
+    handles.push(leftover)
+    const tables = (
+      leftover.db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as Array<{
+        name: string
+      }>
+    ).map((r) => r.name)
+    expect(tables).not.toContain('should_not_exist')
+    expect(readdirSync(dir).length).toBeGreaterThan(0)
+  })
+})

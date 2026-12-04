@@ -1,0 +1,54 @@
+{
+  "checks": [
+    {
+      "name": "npm run type-check（tsc node + vue-tsc web）",
+      "result": "passed",
+      "note": "两个 tsconfig 均 exit 0，无输出错误"
+    },
+    {
+      "name": "npx eslint . --ext .ts,.vue",
+      "result": "passed",
+      "note": "exit 0，无告警"
+    },
+    {
+      "name": "npx vitest run",
+      "result": "passed",
+      "note": "2 个文件 9 个用例全通过（迁移执行器 5 例 + 真实 001_init.sql 建库 4 例）"
+    },
+    {
+      "name": "npm run build（electron-vite build）",
+      "result": "passed",
+      "note": "exit 0；out/main/migrations/001_init.sql 由 copySqlMigrations 插件搬运到位"
+    },
+    {
+      "name": "dev 构建启动建库（electron out/main/index.js）",
+      "result": "passed",
+      "note": "窗口标题「剑网三副本账本」；生成 %APPDATA%\\jx3-ledger\\jx3-ledger.db，六表 + schema_migrations(001_init)，journal_mode=wal，foreign_keys=1"
+    },
+    {
+      "name": "渲染进程读取数据库状态（CDP Runtime.evaluate → electronAPI.app.getInfo）",
+      "result": "passed",
+      "note": "正常库 ready:true；userDataPath 固定为 C:\\Users\\xnyf\\AppData\\Roaming\\jx3-ledger"
+    },
+    {
+      "name": "库文件不可写时的降级（icacls 拒绝写权限后启动）",
+      "result": "passed",
+      "note": "窗口正常显示；渲染进程读到 database:{ready:false,error:'unable to open database file'}；原库文件未损坏"
+    },
+    {
+      "name": "npm run build:win（--dir → rcedit → nsis）",
+      "result": "passed",
+      "note": "产出 release\\剑网三副本账本-0.1.0-x64-setup.exe（95.54 MB）+ blockmap；exe 版本信息 剑网三副本账本 / 0.1.0 / xnyf"
+    },
+    {
+      "name": "打包产物启动验证（release\\win-unpacked\\jx3-ledger.exe）",
+      "result": "passed",
+      "note": "窗口正常；electron=36.9.5；database ready:true；better-sqlite3 prebuilds\\win32-x64.node 位于 app.asar.unpacked"
+    },
+    {
+      "name": "Electron 内原生模块加载（Electron 31 vs 36 对照）",
+      "result": "passed",
+      "note": "Electron 31（Node 20.18）在 new Database() 处硬崩（退出码 0xFFFF7003，无异常栈）；Electron 36.9.5（Node 22.19）建表查询正常，故升级 Electron 并记入 walkthrough.md"
+    }
+  ]
+}

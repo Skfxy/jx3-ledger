@@ -137,6 +137,12 @@ export interface ImportLog {
 /** 应用运行状态：采集层是否在工作 */
 export type CollectorState = 'unconfigured' | 'idle' | 'watching' | 'raid_active'
 
+/** 数据库可用状态，初始化失败时把原因带给界面 */
+export interface DatabaseStatus {
+  ready: boolean
+  error: string | null
+}
+
 /** 应用信息，供设置页与关于页展示 */
 export interface AppInfo {
   name: string
@@ -148,4 +154,6 @@ export interface AppInfo {
   arch: string
   /** 应用数据目录（数据库、备份、日志所在） */
   userDataPath: string
+  /** 本地数据库是否可用 */
+  database: DatabaseStatus
 }

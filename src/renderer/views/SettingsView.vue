@@ -15,7 +15,11 @@ const infoRows = computed(() => {
     { label: 'Chromium', value: info.chrome },
     { label: 'Node', value: info.node },
     { label: '平台', value: `${info.platform} / ${info.arch}` },
-    { label: '数据目录', value: info.userDataPath }
+    { label: '数据目录', value: info.userDataPath },
+    {
+      label: '数据库',
+      value: info.database.ready ? '已就绪' : `不可用：${info.database.error ?? '未知原因'}`
+    }
   ]
 })
 </script>
@@ -34,6 +38,16 @@ const infoRows = computed(() => {
         读取中…
       </el-descriptions-item>
     </el-descriptions>
+
+    <el-alert
+      v-if="appStore.appInfo && !appStore.appInfo.database.ready"
+      class="tip"
+      type="error"
+      :closable="false"
+      show-icon
+      title="本地数据库不可用"
+      :description="appStore.appInfo.database.error ?? '未知原因'"
+    />
 
     <el-alert
       class="tip"

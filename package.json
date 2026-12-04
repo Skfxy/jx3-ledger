@@ -9,17 +9,21 @@
   "scripts": {
     "dev": "electron-vite dev",
     "build": "npm run type-check && electron-vite build",
-    "build:win": "npm run build && electron-builder --win",
+    "build:win": "npm run build && node scripts/package-win.mjs",
     "preview": "electron-vite preview",
     "type-check": "npm run type-check:node && npm run type-check:web",
     "type-check:node": "tsc --noEmit -p tsconfig.node.json",
     "type-check:web": "vue-tsc --noEmit -p tsconfig.web.json",
     "lint": "eslint . --ext .ts,.vue",
     "lint:fix": "eslint . --ext .ts,.vue --fix",
-    "format": "prettier --write \"src/**/*.{ts,vue,css,json}\""
+    "format": "prettier --write \"src/**/*.{ts,vue,css,json}\"",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "icon": "node scripts/generate-icon.mjs"
   },
   "dependencies": {
     "@element-plus/icons-vue": "^2.3.1",
+    "better-sqlite3": "^13.2.0",
     "dayjs": "^1.11.13",
     "element-plus": "^2.9.1",
     "pinia": "^2.3.0",
@@ -27,18 +31,21 @@
     "vue-router": "^4.5.0"
   },
   "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^20.17.10",
     "@vitejs/plugin-vue": "^5.2.1",
     "@vue/eslint-config-prettier": "^9.0.0",
     "@vue/eslint-config-typescript": "^13.0.0",
-    "electron": "^31.7.7",
+    "electron": "^36.9.5",
     "electron-builder": "^24.13.3",
     "electron-vite": "^2.3.0",
     "eslint": "^8.57.1",
     "eslint-plugin-vue": "^9.32.0",
     "prettier": "^3.4.2",
+    "rcedit": "^4.0.1",
     "typescript": "~5.6.3",
     "vite": "^5.4.11",
+    "vitest": "^2.1.9",
     "vue-tsc": "^2.1.10"
   },
   "engines": {

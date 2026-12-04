@@ -1,0 +1,14 @@
+{
+  "checks": [
+    { "name": "npm run type-check", "result": "passed", "note": "tsc -p tsconfig.node.json 与 vue-tsc -p tsconfig.web.json 均 exit 0" },
+    { "name": "npx eslint . --ext .ts,.vue", "result": "passed", "note": "exit 0，无告警" },
+    { "name": "npx vitest run", "result": "passed", "note": "2 文件 / 9 用例全通过，覆盖迁移执行器、真实建库、幂等、增量、失败回滚" },
+    { "name": "npm run build（electron-vite build）", "result": "passed", "note": "exit 0，out/main/migrations/001_init.sql 已搬运" },
+    { "name": "启动建库 + 表结构与 PRAGMA 校验", "result": "passed", "note": "六表 + schema_migrations，journal_mode=wal，foreign_keys=1，库位于 %APPDATA%\\jx3-ledger" },
+    { "name": "渲染进程读取 database 状态（正常）", "result": "passed", "note": "CDP 求值 electronAPI.app.getInfo()：ready:true，userDataPath=C:\\Users\\xnyf\\AppData\\Roaming\\jx3-ledger" },
+    { "name": "渲染进程读取 database 状态（库不可写）", "result": "passed", "note": "icacls 拒绝写后启动：窗口正常，ready:false，error='unable to open database file'，原文件完好" },
+    { "name": "npm run build:win", "result": "passed", "note": "产出 NSIS 安装包 95.54 MB，exe 版本信息与图标正确" },
+    { "name": "打包产物启动 + asar 外原生模块", "result": "passed", "note": "release\\win-unpacked\\jx3-ledger.exe 窗口正常，database ready:true，win32-x64.node 在 app.asar.unpacked" },
+    { "name": "Electron 内原生模块加载（31 vs 36 对照）", "result": "passed", "note": "Electron 31 在 new Database() 硬崩（0xFFFF7003）；Electron 36.9.5 建表查询正常" }
+  ]
+}

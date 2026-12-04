@@ -1,0 +1,2344 @@
+# comet-execution: managed-run
+change_id: 49375584-3847-42a7-ab77-6f511bdc8c8d
+workflow: full
+language: zh-CN
+phase: archive
+context_compression: off
+build_mode: autonomous
+build_pause: null
+subagent_dispatch: null
+tdd_mode: tdd
+review_mode: standard
+isolation: current
+verify_mode: null
+auto_transition: true
+base_ref: e9b019dda2a14d0c51e5014fe68235a784a6a5dd
+design_doc: docs/openspec/changes/archive/2026-12-04-framework-completion/design.md
+plan: docs/superpowers/plans/2026-12-04-framework-completion-plan.md
+verify_result: pass
+verify_failures: 0
+verification_report: docs/superpowers/reports/2026-12-04-framework-completion-verify.md
+branch_status: pending
+created_at: 2026-12-04
+verified_at: 2026-12-04
+archive_confirmation: confirmed
+archived: true
+bound_branch: main
+run_checkpoint:
+  schema: comet.workflow-run-checkpoint.v2
+  hash: 0160b1a65010247ea2f63f2307b6665d8a0507bcf7938b2c1d509c29476ffd03
+  run:
+    protocolVersion: 1
+    schemaVersion: 1
+    runId: framework-completion
+    revision: 1
+    workflow:
+      id: comet-classic-full
+      version: "2"
+      hash: 7ce8fdaf0677ac46e6ccb70901eeb1f45a032d4eac90d4af3ffd9a5d906f5bbe
+    definitionHashes:
+      '["comet-classic-full","2"]': 7ce8fdaf0677ac46e6ccb70901eeb1f45a032d4eac90d4af3ffd9a5d906f5bbe
+    initialStateHash: 4663bb054ae23646b44c6ed847be5088b8015ed955f6f1d4d4211b19fb2f3d80
+    input:
+      change: framework-completion
+      changeDir: docs/openspec/changes/framework-completion
+      workspaceBaseline:
+        ref: c4d7ab01-aa90-4c34-b2bf-1f9801b8e15d
+    state:
+      archiveConfirmation: confirmed
+      archived: true
+      autoTransition: true
+      baseRef: e9b019dda2a14d0c51e5014fe68235a784a6a5dd
+      boundBranch: main
+      branchStatus: pending
+      buildMode: autonomous
+      buildPause: null
+      checkEpoch: 6
+      classicMigration: null
+      classicProfile: null
+      contextCompression: off
+      createdAt: 2026-12-04
+      designDoc: docs/openspec/changes/archive/2026-12-04-framework-completion/design.md
+      directOverride: false
+      handoffContext: docs/openspec/changes/archive/2026-12-04-framework-completion/proposal.md
+      handoffHash: ede62b1ca59ec2ff1ea8994d774ab6edc4c095d797e0bea6721c2b432c565c3d
+      isolation: current
+      language: zh-CN
+      phase: archive
+      plan: docs/superpowers/plans/2026-12-04-framework-completion-plan.md
+      reviewMode: standard
+      subagentDispatch: null
+      tddMode: tdd
+      verificationReport: docs/superpowers/reports/2026-12-04-framework-completion-verify.md
+      verifiedAt: 2026-12-04
+      verifyFailures: 0
+      verifyMode: null
+      verifyResult: pass
+      workflow: full
+    status: running
+    sequence: 20
+    actions:
+      - attempt: 1
+        claim:
+          executorId: comet-classic-guard
+          token: portable-be2c3a7ae6f43356363c4c5bdf73fd58b1d717fab204ebde6cf2a30ca3603714
+        executionOrigin:
+          workflow:
+            hash: 7ce8fdaf0677ac46e6ccb70901eeb1f45a032d4eac90d4af3ffd9a5d906f5bbe
+            id: comet-classic-full
+            version: "2"
+        id: framework-completion:1
+        input:
+          input:
+            change: framework-completion
+            changeDir: docs/openspec/changes/framework-completion
+            workspaceBaseline:
+              ref: c4d7ab01-aa90-4c34-b2bf-1f9801b8e15d
+          outputs: {}
+        inputHash: dd07bb142b7cda952774b635581c7af0c0a1b3a68c5b62c85ec9bb5d1619117e
+        outcome:
+          actionId: framework-completion:1
+          attempt: 1
+          claimToken: portable-be2c3a7ae6f43356363c4c5bdf73fd58b1d717fab204ebde6cf2a30ca3603714
+          inputHash: dd07bb142b7cda952774b635581c7af0c0a1b3a68c5b62c85ec9bb5d1619117e
+          outcomeId: 7d3fe89f-a40a-4270-98b1-f9ef06f0bfcd
+          output:
+            event: open-complete
+          status: succeeded
+        protocolVersion: 1
+        receipts:
+          - hash: dd5aab3653aed9b289d5a026a02fda9f1eada69e3639597beb7895953e854208
+            outcomeId: 7d3fe89f-a40a-4270-98b1-f9ef06f0bfcd
+        reconciliations: []
+        ref: comet-open
+        requiredCapabilities: []
+        retry: manual
+        runId: framework-completion
+        status: succeeded
+        stepId: full.open
+        type: invoke_skill
+      - attempt: 1
+        claim:
+          executorId: comet-classic-open-revalidate
+          token: portable-5bad121e1e835fea7ebcd5ebcea9e51fd96cfcf51b64bdda57444f5dc30a75e3
+        executionOrigin:
+          workflow:
+            hash: 7ce8fdaf0677ac46e6ccb70901eeb1f45a032d4eac90d4af3ffd9a5d906f5bbe
+            id: comet-classic-full
+            version: "2"
+        id: framework-completion:4
+        input:
+          input:
+            change: framework-completion
+            changeDir: docs/openspec/changes/framework-completion
+            workspaceBaseline:
+              ref: c4d7ab01-aa90-4c34-b2bf-1f9801b8e15d
+          outputs: {}
+        inputHash: 04ff40b13c18954a41053b46307cd9de63075fc78a4a4fdcb7748eaff717b45b
+        outcome:
+          actionId: framework-completion:4
+          attempt: 1
+          claimToken: portable-5bad121e1e835fea7ebcd5ebcea9e51fd96cfcf51b64bdda57444f5dc30a75e3
+          inputHash: 04ff40b13c18954a41053b46307cd9de63075fc78a4a4fdcb7748eaff717b45b
+          outcomeId: framework-completion:4:1:executor-result
+          output:
+            contentHash: 04ff40b13c18954a41053b46307cd9de63075fc78a4a4fdcb7748eaff717b45b
+          status: succeeded
+        protocolVersion: 1
+        receipts:
+          - hash: 4cf4eb954727ba4d6d086f4de2ac30bf1c58782342f85391abd4c21d1a655092
+            outcomeId: framework-completion:4:1:executor-result
+        reconciliations: []
+        ref: classic-open-revalidate
+        requiredCapabilities: []
+        retry: manual
+        runId: framework-completion
+        status: succeeded
+        stepId: full.open.revalidate
+        type: call_tool
+      - attempt: 1
+        claim:
+          executorId: comet-classic-state
+          token: portable-e8613fefa442e2dae083c480b40d274f299d3ba0200b0802257c9b4e99848081
+        executionOrigin:
+          workflow:
+            hash: 7ce8fdaf0677ac46e6ccb70901eeb1f45a032d4eac90d4af3ffd9a5d906f5bbe
+            id: comet-classic-full
+            version: "2"
+        id: framework-completion:5
+        input:
+          input:
+            change: framework-completion
+            changeDir: docs/openspec/changes/framework-completion
+            workspaceBaseline:
+              ref: c4d7ab01-aa90-4c34-b2bf-1f9801b8e15d
+          outputs: {}
+        inputHash: ede62b1ca59ec2ff1ea8994d774ab6edc4c095d797e0bea6721c2b432c565c3d
+        outcome:
+          actionId: framework-completion:5
+          attempt: 1
+          claimToken: portable-e8613fefa442e2dae083c480b40d274f299d3ba0200b0802257c9b4e99848081
+          inputHash: ede62b1ca59ec2ff1ea8994d774ab6edc4c095d797e0bea6721c2b432c565c3d
+          outcomeId: 339b8d73-7438-48b2-ba36-09745e8be710
+          output:
+            handoffContext: docs/openspec/changes/framework-completion/proposal.md
+            handoffHash: ede62b1ca59ec2ff1ea8994d774ab6edc4c095d797e0bea6721c2b432c565c3d
+            proposal: "方案：主进程引入 better-sqlite3，openDatabase() 从占位改为真实实现（userData 下
+              jx3-ledger.db、WAL、外键、迁移执行、close）；迁移执行器自研约 60 行，schema_migrations
+              记版本、按文件名排序、每条包事务；原生模块走 electron-builder
+              install-app-deps（npmRebuild: true）并在 asarUnpack 放行；失败降级只扩
+              app:get-info 的 database 字段，不新增 IPC 频道；vitest 仅 node
+              环境覆盖主进程迁移与库文件行为；占位图标用 PNG 帧拼 ICO；打包验证以 release/win-unpacked
+              启动并建库为准。"
+            requirementsEvidence:
+              ref: docs/openspec/changes/framework-completion
+            sourceEvidence:
+              ref: docs/openspec/changes/framework-completion
+          status: succeeded
+        protocolVersion: 1
+        receipts:
+          - hash: 60e2cbecfa5a2ce43e3662ffdcf2078a372ae88927036ce8c0ca56944e0db01e
+            outcomeId: 339b8d73-7438-48b2-ba36-09745e8be710
+        reconciliations: []
+        ref: comet-design
+        requiredCapabilities: []
+        retry: manual
+        runId: framework-completion
+        status: succeeded
+        stepId: full.design.handoff
+        type: invoke_skill
+      - attempt: 1
+        claim:
+          executorId: comet-classic-state
+          token: portable-7c3d402f79bc3667bcc7e0313de634d0ee317f71b7ed01b52dfc709d95472aa2
+        executionOrigin:
+          workflow:
+            hash: 7ce8fdaf0677ac46e6ccb70901eeb1f45a032d4eac90d4af3ffd9a5d906f5bbe
+            id: comet-classic-full
+            version: "2"
+        id: framework-completion:7
+        input:
+          input:
+            change: framework-completion
+            changeDir: docs/openspec/changes/framework-completion
+            workspaceBaseline:
+              ref: c4d7ab01-aa90-4c34-b2bf-1f9801b8e15d
+          outputs: {}
+        inputHash: 4077ae3b45af91dfcc69d9c988efb97abb54354923d4763c10c0bf1d283ba718
+        outcome:
+          actionId: framework-completion:7
+          attempt: 1
+          claimToken: portable-7c3d402f79bc3667bcc7e0313de634d0ee317f71b7ed01b52dfc709d95472aa2
+          inputHash: 4077ae3b45af91dfcc69d9c988efb97abb54354923d4763c10c0bf1d283ba718
+          outcomeId: 2e882511-5613-4304-8455-fd1a88328083
+          output:
+            designDoc: docs/openspec/changes/framework-completion/design.md
+          status: succeeded
+        protocolVersion: 1
+        receipts:
+          - hash: f86dc9b5148a864ea2dd3f46fa1bf13d7a8f564ab37f4701d7fa693b73bbadd8
+            outcomeId: 2e882511-5613-4304-8455-fd1a88328083
+        reconciliations: []
+        ref: comet-design
+        requiredCapabilities: []
+        retry: manual
+        runId: framework-completion
+        status: succeeded
+        stepId: full.design.document
+        type: invoke_skill
+      - attempt: 1
+        claim:
+          executorId: comet-classic-state
+          token: portable-a5311762d18fbc1865335996cdbfc56b71a238facb34cb0f80b25b6914ed96d1
+        executionOrigin:
+          workflow:
+            hash: 7ce8fdaf0677ac46e6ccb70901eeb1f45a032d4eac90d4af3ffd9a5d906f5bbe
+            id: comet-classic-full
+            version: "2"
+        id: framework-completion:9
+        input:
+          input:
+            change: framework-completion
+            changeDir: docs/openspec/changes/framework-completion
+            workspaceBaseline:
+              ref: c4d7ab01-aa90-4c34-b2bf-1f9801b8e15d
+          outputs: {}
+        inputHash: 056d32c312ed0b594e1e5d90a20e547148782dfd2c44761258986dc9c9876777
+        outcome:
+          actionId: framework-completion:9
+          attempt: 1
+          claimToken: portable-a5311762d18fbc1865335996cdbfc56b71a238facb34cb0f80b25b6914ed96d1
+          inputHash: 056d32c312ed0b594e1e5d90a20e547148782dfd2c44761258986dc9c9876777
+          outcomeId: 6ac36e81-df50-4089-99a4-3e28ef3c78d2
+          output:
+            boundBranch: main
+            buildMode: autonomous
+            directOverride: false
+            isolation: current
+            reviewMode: standard
+            subagentDispatch: null
+            tddMode: tdd
+          status: succeeded
+        protocolVersion: 1
+        receipts:
+          - hash: 44b427966ed17dd3e7a6d48ec16c5f71f7dbec4c69731d3c7e84fa36c5756c16
+            outcomeId: 6ac36e81-df50-4089-99a4-3e28ef3c78d2
+        reconciliations: []
+        ref: comet-build
+        requiredCapabilities: []
+        retry: manual
+        runId: framework-completion
+        status: succeeded
+        stepId: full.build.configure
+        type: invoke_skill
+      - attempt: 1
+        claim:
+          executorId: comet-classic-state
+          token: portable-c4b180cba31e85e21c55bd81023aa4f882e347debab4f905279d2f4c5d891ac4
+        executionOrigin:
+          workflow:
+            hash: 7ce8fdaf0677ac46e6ccb70901eeb1f45a032d4eac90d4af3ffd9a5d906f5bbe
+            id: comet-classic-full
+            version: "2"
+        id: framework-completion:11
+        input:
+          input:
+            change: framework-completion
+            changeDir: docs/openspec/changes/framework-completion
+            workspaceBaseline:
+              ref: c4d7ab01-aa90-4c34-b2bf-1f9801b8e15d
+          outputs: {}
+        inputHash: 2ab4f07109621a0f0b0098a1367a26bf8d2b55024a360025aa1048a894fdb058
+        outcome:
+          actionId: framework-completion:11
+          attempt: 1
+          claimToken: portable-c4b180cba31e85e21c55bd81023aa4f882e347debab4f905279d2f4c5d891ac4
+          inputHash: 2ab4f07109621a0f0b0098a1367a26bf8d2b55024a360025aa1048a894fdb058
+          outcomeId: 7f8c6d09-dd7b-43c5-8c69-56baff72a5b8
+          output:
+            designEvidence:
+              contentHash: 4077ae3b45af91dfcc69d9c988efb97abb54354923d4763c10c0bf1d283ba718
+              ref: docs/openspec/changes/framework-completion/design.md
+            plan: docs/superpowers/plans/2026-12-04-framework-completion-plan.md
+            planEvidence:
+              contentHash: 2ab4f07109621a0f0b0098a1367a26bf8d2b55024a360025aa1048a894fdb058
+              ref: docs/superpowers/plans/2026-12-04-framework-completion-plan.md
+          status: succeeded
+        protocolVersion: 1
+        receipts:
+          - hash: 828952976bf933a12422ed3e258ad45b222614246a71a39af6ed72a3db0cff27
+            outcomeId: 7f8c6d09-dd7b-43c5-8c69-56baff72a5b8
+        reconciliations: []
+        ref: comet-build
+        requiredCapabilities: []
+        retry: manual
+        runId: framework-completion
+        status: succeeded
+        stepId: full.build.plan
+        type: invoke_skill
+      - attempt: 1
+        claim:
+          executorId: comet-classic-state
+          sessionId: main-2026-12-04-framework-completion
+          token: portable-77847568939c268f216cb2876077259c1aadac8dccd61728f569fcdf139a54ef
+        executionOrigin:
+          workflow:
+            hash: 7ce8fdaf0677ac46e6ccb70901eeb1f45a032d4eac90d4af3ffd9a5d906f5bbe
+            id: comet-classic-full
+            version: "2"
+        id: framework-completion:13
+        input:
+          input:
+            change: framework-completion
+            changeDir: docs/openspec/changes/framework-completion
+            workspaceBaseline:
+              ref: c4d7ab01-aa90-4c34-b2bf-1f9801b8e15d
+          outputs: {}
+        inputHash: 58a2705122c1d0d7a4dac2246ac9e7ab6832f473c8b186a259add0ff89cbfee5
+        outcome:
+          actionId: framework-completion:13
+          attempt: 1
+          claimToken: portable-77847568939c268f216cb2876077259c1aadac8dccd61728f569fcdf139a54ef
+          inputHash: 58a2705122c1d0d7a4dac2246ac9e7ab6832f473c8b186a259add0ff89cbfee5
+          outcomeId: 24b18366-b7ef-4d3f-a324-df25cc5421fb
+          output:
+            checks:
+              - name: npm run type-check（tsc node + vue-tsc web）
+                note: 两个 tsconfig 均 exit 0，无输出错误
+                result: passed
+              - name: npx eslint . --ext .ts,.vue
+                note: exit 0，无告警
+                result: passed
+              - name: npx vitest run
+                note: 2 个文件 9 个用例全通过（迁移执行器 5 例 + 真实 001_init.sql 建库 4 例）
+                result: passed
+              - name: npm run build（electron-vite build）
+                note: exit 0；out/main/migrations/001_init.sql 由 copySqlMigrations 插件搬运到位
+                result: passed
+              - name: dev 构建启动建库（electron out/main/index.js）
+                note: 窗口标题「剑网三副本账本」；生成 %APPDATA%\jx3-ledger\jx3-ledger.db，六表 +
+                  schema_migrations(001_init)，journal_mode=wal，foreign_keys=1
+                result: passed
+              - name: 渲染进程读取数据库状态（CDP Runtime.evaluate → electronAPI.app.getInfo）
+                note: 正常库 ready:true；userDataPath 固定为 C:\Users\xnyf\AppData\Roaming\jx3-ledger
+                result: passed
+              - name: 库文件不可写时的降级（icacls 拒绝写权限后启动）
+                note: 窗口正常显示；渲染进程读到 database:{ready:false,error:'unable to open database
+                  file'}；原库文件未损坏
+                result: passed
+              - name: npm run build:win（--dir → rcedit → nsis）
+                note: 产出 release\剑网三副本账本-0.1.0-x64-setup.exe（95.54 MB）+ blockmap；exe 版本信息
+                  剑网三副本账本 / 0.1.0 / xnyf
+                result: passed
+              - name: 打包产物启动验证（release\win-unpacked\jx3-ledger.exe）
+                note: 窗口正常；electron=36.9.5；database ready:true；better-sqlite3
+                  prebuilds\win32-x64.node 位于 app.asar.unpacked
+                result: passed
+              - name: Electron 内原生模块加载（Electron 31 vs 36 对照）
+                note: Electron 31（Node 20.18）在 new Database() 处硬崩（退出码 0xFFFF7003，无异常栈）；Electron
+                  36.9.5（Node 22.19）建表查询正常，故升级 Electron 并记入 walkthrough.md
+                result: passed
+            event: build-complete
+          status: succeeded
+        protocolVersion: 1
+        receipts:
+          - hash: 1be1e9a613a5ee6419b780dd4a4445e982652771f479f9617fb4f4482800c386
+            outcomeId: 24b18366-b7ef-4d3f-a324-df25cc5421fb
+        reconciliations: []
+        ref: comet-build
+        requiredCapabilities: []
+        retry: manual
+        runId: framework-completion
+        status: succeeded
+        stepId: full.build.execute
+        type: invoke_skill
+      - attempt: 1
+        claim:
+          executorId: comet-classic-guard
+          token: portable-2a6657ddcd791cf0f14ba774b23a31da86b69426e0ac94fa5690c313641242a6
+        executionOrigin:
+          workflow:
+            hash: 7ce8fdaf0677ac46e6ccb70901eeb1f45a032d4eac90d4af3ffd9a5d906f5bbe
+            id: comet-classic-full
+            version: "2"
+        id: framework-completion:14
+        input:
+          input:
+            change: framework-completion
+            changeDir: docs/openspec/changes/framework-completion
+            workspaceBaseline:
+              ref: c4d7ab01-aa90-4c34-b2bf-1f9801b8e15d
+          outputs: {}
+        inputHash: 5062e7349f68c2f57b85321e677679262c98255415825488db40577ba4a62297
+        outcome:
+          actionId: framework-completion:14
+          attempt: 1
+          claimToken: portable-2a6657ddcd791cf0f14ba774b23a31da86b69426e0ac94fa5690c313641242a6
+          inputHash: 5062e7349f68c2f57b85321e677679262c98255415825488db40577ba4a62297
+          outcomeId: 89b20384-cbad-4821-bac4-4451ff9ccf74
+          output:
+            checks:
+              - name: npm run type-check
+                note: tsc -p tsconfig.node.json 与 vue-tsc -p tsconfig.web.json 均 exit 0
+                result: passed
+              - name: npx eslint . --ext .ts,.vue
+                note: exit 0，无告警
+                result: passed
+              - name: npx vitest run
+                note: 2 文件 / 9 用例全通过，覆盖迁移执行器、真实建库、幂等、增量、失败回滚
+                result: passed
+              - name: npm run build（electron-vite build）
+                note: exit 0，out/main/migrations/001_init.sql 已搬运
+                result: passed
+              - name: 启动建库 + 表结构与 PRAGMA 校验
+                note: 六表 + schema_migrations，journal_mode=wal，foreign_keys=1，库位于
+                  %APPDATA%\jx3-ledger
+                result: passed
+              - name: 渲染进程读取 database 状态（正常）
+                note: CDP 求值
+                  electronAPI.app.getInfo()：ready:true，userDataPath=C:\Users\xnyf\AppData\Roaming\jx3-ledger
+                result: passed
+              - name: 渲染进程读取 database 状态（库不可写）
+                note: icacls 拒绝写后启动：窗口正常，ready:false，error='unable to open database file'，原文件完好
+                result: passed
+              - name: npm run build:win
+                note: 产出 NSIS 安装包 95.54 MB，exe 版本信息与图标正确
+                result: passed
+              - name: 打包产物启动 + asar 外原生模块
+                note: release\win-unpacked\jx3-ledger.exe 窗口正常，database
+                  ready:true，win32-x64.node 在 app.asar.unpacked
+                result: passed
+              - name: Electron 内原生模块加载（31 vs 36 对照）
+                note: Electron 31 在 new Database() 硬崩（0xFFFF7003）；Electron 36.9.5 建表查询正常
+                result: passed
+            event: verification-ready
+            verificationReport: docs/superpowers/reports/2026-12-04-framework-completion-verify.md
+          status: succeeded
+        protocolVersion: 1
+        receipts:
+          - hash: 3cb6468e8fa41a32b80f475ad737bd4ea19bcbe0bdf7d101c5f7cd60233603f4
+            outcomeId: 89b20384-cbad-4821-bac4-4451ff9ccf74
+        reconciliations: []
+        ref: comet-verify
+        requiredCapabilities: []
+        retry: manual
+        runId: framework-completion
+        status: succeeded
+        stepId: full.verify.run
+        type: invoke_skill
+      - attempt: 1
+        claim:
+          executorId: comet-classic-state
+          token: portable-691d03665b99809362cac4495c3626a4827d7018221a31b091be27e35e4619c2
+        executionOrigin:
+          workflow:
+            hash: 7ce8fdaf0677ac46e6ccb70901eeb1f45a032d4eac90d4af3ffd9a5d906f5bbe
+            id: comet-classic-full
+            version: "2"
+        id: framework-completion:16
+        input:
+          input:
+            change: framework-completion
+            changeDir: docs/openspec/changes/framework-completion
+            workspaceBaseline:
+              ref: c4d7ab01-aa90-4c34-b2bf-1f9801b8e15d
+          outputs: {}
+        inputHash: 572862f71cc793d9610fe4005693e9208bafd5a18b80a74e862e33a77c666ef1
+        outcome:
+          actionId: framework-completion:16
+          attempt: 1
+          claimToken: portable-691d03665b99809362cac4495c3626a4827d7018221a31b091be27e35e4619c2
+          inputHash: 572862f71cc793d9610fe4005693e9208bafd5a18b80a74e862e33a77c666ef1
+          outcomeId: 63206d90-bce5-4851-82d8-f320f33b7e8f
+          output:
+            summary: 仅执行 OpenSpec 归档：change 移入
+              docs/openspec/changes/archive，local-persistence 规格合入
+              docs/openspec/specs；不创建 Git 提交、不推送，提交由用户自行完成
+            targetBranch: main
+          status: succeeded
+        protocolVersion: 1
+        receipts:
+          - hash: 982886b32ae3b80bb515efdce327f84cdad2f14669697ca7fcb49a2642ab70c3
+            outcomeId: 63206d90-bce5-4851-82d8-f320f33b7e8f
+        reconciliations: []
+        ref: comet-archive
+        requiredCapabilities: []
+        retry: manual
+        runId: framework-completion
+        status: succeeded
+        stepId: full.archive.prepare
+        type: invoke_skill
+      - attempt: 1
+        claim:
+          executorId: comet-classic-archive-preflight
+          token: portable-5391ea861e9882fa4b56c76c8a28634a2d59c0b59ef8a483e135c672cb1b830a
+        executionOrigin:
+          workflow:
+            hash: 7ce8fdaf0677ac46e6ccb70901eeb1f45a032d4eac90d4af3ffd9a5d906f5bbe
+            id: comet-classic-full
+            version: "2"
+        id: framework-completion:18
+        input:
+          input:
+            change: framework-completion
+            changeDir: docs/openspec/changes/framework-completion
+            workspaceBaseline:
+              ref: c4d7ab01-aa90-4c34-b2bf-1f9801b8e15d
+          outputs: {}
+        inputHash: 12fd9637cd336a63af812f456ce0c6c3f187bb50e9621ee0a87bc4a715e1cc87
+        outcome:
+          actionId: framework-completion:18
+          attempt: 1
+          claimToken: portable-5391ea861e9882fa4b56c76c8a28634a2d59c0b59ef8a483e135c672cb1b830a
+          inputHash: 12fd9637cd336a63af812f456ce0c6c3f187bb50e9621ee0a87bc4a715e1cc87
+          outcomeId: 31d38913-a870-48c0-927c-26ed336077f4
+          output:
+            baseCommit: e9b019dda2a14d0c51e5014fe68235a784a6a5dd
+            deliveryAction: local
+            deliveryPaths:
+              - build/icon.ico
+              - build/icon.png
+              - electron-builder.yml
+              - electron.vite.config.ts
+              - package-lock.json
+              - package.json
+              - scripts/generate-icon.mjs
+              - scripts/package-win.mjs
+              - src/main/database/README.md
+              - src/main/database/connect.ts
+              - src/main/database/index.ts
+              - src/main/database/migrator.ts
+              - src/main/database/runtime.ts
+              - src/main/index.ts
+              - src/main/window.ts
+              - src/renderer/views/SettingsView.vue
+              - src/shared/types.ts
+              - tests/database.test.ts
+              - tests/migrations.test.ts
+              - vitest.config.ts
+            targetBranch: main
+            verifiedBranch: main
+          status: succeeded
+        protocolVersion: 1
+        receipts:
+          - hash: 49ffaa1a62651ebd258751ade6fbcf43f4e335c52afed3f85c1e358a724454c6
+            outcomeId: 31d38913-a870-48c0-927c-26ed336077f4
+        reconciliations: []
+        ref: classic-archive-preflight
+        requiredCapabilities: []
+        retry: manual
+        runId: framework-completion
+        status: succeeded
+        stepId: full.archive.preflight
+        type: call_tool
+      - attempt: 1
+        claim:
+          executorId: comet-classic-archive
+          token: portable-5d611fcbc841414662beea693a9f873b68fd2a2b384b27a0ddf146d5366bb0f4
+        executionOrigin:
+          workflow:
+            hash: 7ce8fdaf0677ac46e6ccb70901eeb1f45a032d4eac90d4af3ffd9a5d906f5bbe
+            id: comet-classic-full
+            version: "2"
+        id: framework-completion:19
+        input:
+          input:
+            change: framework-completion
+            changeDir: docs/openspec/changes/framework-completion
+            workspaceBaseline:
+              ref: c4d7ab01-aa90-4c34-b2bf-1f9801b8e15d
+          outputs: {}
+        inputHash: 40c10f63c57d1d0cf5c34cddfc64a81ebddc2c4987333997885bc27374612d1a
+        outcome:
+          actionId: framework-completion:19
+          artifacts: []
+          attempt: 1
+          claimToken: portable-5d611fcbc841414662beea693a9f873b68fd2a2b384b27a0ddf146d5366bb0f4
+          inputHash: 40c10f63c57d1d0cf5c34cddfc64a81ebddc2c4987333997885bc27374612d1a
+          outcomeId: 70402bd0-5277-4b6a-9864-9db12c750b46
+          output:
+            archiveDirectory: docs/openspec/changes/archive/2026-12-04-framework-completion
+          status: succeeded
+        protocolVersion: 1
+        receipts:
+          - hash: 7176ba54e4ffd93d9bb477bb94f5964ee268032348d4d5ac0809c9cff707e4d2
+            outcomeId: 70402bd0-5277-4b6a-9864-9db12c750b46
+        reconciliations: []
+        ref: classic-archive
+        requiredCapabilities: []
+        retry: manual
+        runId: framework-completion
+        status: succeeded
+        stepId: full.archive.execute
+        type: call_tool
+      - attempt: 1
+        id: framework-completion:20
+        input:
+          input:
+            change: framework-completion
+            changeDir: docs/openspec/changes/framework-completion
+            workspaceBaseline:
+              ref: c4d7ab01-aa90-4c34-b2bf-1f9801b8e15d
+          outputs: {}
+        inputHash: 6b211bdb79b3c5e076088eea6aeafb1949a68e984f994cbda86391465ce7dc18
+        protocolVersion: 1
+        receipts: []
+        reconciliations: []
+        ref: comet-archive
+        requiredCapabilities: []
+        retry: manual
+        runId: framework-completion
+        status: pending
+        stepId: full.archive.deliver
+        type: invoke_skill
+    actionContexts:
+      framework-completion:1:
+        results: {}
+        sequence: 1
+      framework-completion:11:
+        results: {}
+        sequence: 11
+      framework-completion:13:
+        results: {}
+        sequence: 13
+      framework-completion:14:
+        results: {}
+        sequence: 14
+      framework-completion:16:
+        results: {}
+        sequence: 16
+      framework-completion:18:
+        results: {}
+        sequence: 18
+      framework-completion:19:
+        results: {}
+        sequence: 19
+      framework-completion:20:
+        results: {}
+        sequence: 20
+      framework-completion:4:
+        results: {}
+        sequence: 4
+      framework-completion:5:
+        results: {}
+        sequence: 5
+      framework-completion:7:
+        results: {}
+        sequence: 7
+      framework-completion:9:
+        results: {}
+        sequence: 9
+    waits:
+      - id: framework-completion:3
+        stepId: full.open.confirm
+        sequence: 3
+        status: resolved
+        proposal:
+          input:
+            change: framework-completion
+            changeDir: docs/openspec/changes/framework-completion
+            workspaceBaseline:
+              ref: c4d7ab01-aa90-4c34-b2bf-1f9801b8e15d
+          outputs:
+            full.open:
+              event: open-complete
+            full.open.evidence:
+              contentHash: dd07bb142b7cda952774b635581c7af0c0a1b3a68c5b62c85ec9bb5d1619117e
+              ref: docs/openspec/changes/framework-completion
+        proposalHash: 9c7818241baf10cdd7d1de0f7a0857573378aff972f8cf1ace09f93163c93d3e
+        choices:
+          - approved
+          - rejected
+        results: {}
+        decision:
+          id: classic-open-dd07bb142b7cda952774b635581c7af0c0a1b3a68c5b62c85ec9bb5d1619117e
+          choice: approved
+          proposalHash: 9c7818241baf10cdd7d1de0f7a0857573378aff972f8cf1ace09f93163c93d3e
+      - id: framework-completion:6
+        stepId: full.design.confirm
+        sequence: 6
+        status: resolved
+        proposal:
+          input:
+            change: framework-completion
+            changeDir: docs/openspec/changes/framework-completion
+            workspaceBaseline:
+              ref: c4d7ab01-aa90-4c34-b2bf-1f9801b8e15d
+          outputs:
+            full.design.handoff:
+              handoffContext: docs/openspec/changes/framework-completion/proposal.md
+              handoffHash: ede62b1ca59ec2ff1ea8994d774ab6edc4c095d797e0bea6721c2b432c565c3d
+              proposal: "方案：主进程引入 better-sqlite3，openDatabase() 从占位改为真实实现（userData 下
+                jx3-ledger.db、WAL、外键、迁移执行、close）；迁移执行器自研约 60 行，schema_migrations
+                记版本、按文件名排序、每条包事务；原生模块走 electron-builder
+                install-app-deps（npmRebuild: true）并在 asarUnpack 放行；失败降级只扩
+                app:get-info 的 database 字段，不新增 IPC 频道；vitest 仅 node
+                环境覆盖主进程迁移与库文件行为；占位图标用 PNG 帧拼 ICO；打包验证以 release/win-unpacked
+                启动并建库为准。"
+              requirementsEvidence:
+                ref: docs/openspec/changes/framework-completion
+              sourceEvidence:
+                ref: docs/openspec/changes/framework-completion
+        proposalHash: 0cdecc357a68351427a54e5ea64d93ba681f489b870227f0ec279c35233ca5b3
+        choices:
+          - approved
+          - rejected
+        results: {}
+        decision:
+          id: classic-design-0cdecc357a68351427a54e5ea64d93ba681f489b870227f0ec279c35233ca5b3-approved
+          choice: approved
+          proposalHash: 0cdecc357a68351427a54e5ea64d93ba681f489b870227f0ec279c35233ca5b3
+      - id: framework-completion:10
+        stepId: full.build.confirm
+        sequence: 10
+        status: resolved
+        proposal:
+          input:
+            change: framework-completion
+            changeDir: docs/openspec/changes/framework-completion
+            workspaceBaseline:
+              ref: c4d7ab01-aa90-4c34-b2bf-1f9801b8e15d
+          outputs:
+            full.build.configure:
+              boundBranch: main
+              buildMode: autonomous
+              directOverride: false
+              isolation: current
+              reviewMode: standard
+              subagentDispatch: null
+              tddMode: tdd
+        proposalHash: 3e474903332c9ca89d61d4157182cf9d7aa7d19c334435c6849cb59914d5f877
+        choices:
+          - approved
+          - rejected
+        results: {}
+        decision:
+          id: 9db75ef9-cf12-4a36-8539-691975c60af7
+          choice: approved
+          proposalHash: 3e474903332c9ca89d61d4157182cf9d7aa7d19c334435c6849cb59914d5f877
+      - id: framework-completion:17
+        stepId: full.archive.confirm
+        sequence: 17
+        status: resolved
+        proposal:
+          input:
+            change: framework-completion
+            changeDir: docs/openspec/changes/framework-completion
+            workspaceBaseline:
+              ref: c4d7ab01-aa90-4c34-b2bf-1f9801b8e15d
+          outputs:
+            full.archive.prepare:
+              summary: 仅执行 OpenSpec 归档：change 移入
+                docs/openspec/changes/archive，local-persistence 规格合入
+                docs/openspec/specs；不创建 Git 提交、不推送，提交由用户自行完成
+              targetBranch: main
+        proposalHash: 3db7683b56143d135e61dd07a72b21d56a2ac38b5d446ce6496ff376e752e989
+        choices:
+          - local
+          - push
+          - pr
+          - reverify
+          - later
+        results: {}
+        decision:
+          id: classic-archive-3db7683b56143d135e61dd07a72b21d56a2ac38b5d446ce6496ff376e752e989-local
+          choice: local
+          proposalHash: 3db7683b56143d135e61dd07a72b21d56a2ac38b5d446ce6496ff376e752e989
+    evidenceWaits:
+      - id: framework-completion:2
+        stepId: full.open.evidence
+        sequence: 2
+        kind: classic-open-artifacts
+        status: resolved
+        results: {}
+        receipt:
+          ref: docs/openspec/changes/framework-completion
+          contentHash: dd07bb142b7cda952774b635581c7af0c0a1b3a68c5b62c85ec9bb5d1619117e
+          submissionId: 6aa798de-1840-4ad7-80dd-186104285fda
+      - id: framework-completion:8
+        stepId: full.design.evidence
+        sequence: 8
+        kind: classic-design-document
+        status: resolved
+        results: {}
+        receipt:
+          ref: docs/openspec/changes/framework-completion/design.md
+          contentHash: 4077ae3b45af91dfcc69d9c988efb97abb54354923d4763c10c0bf1d283ba718
+          submissionId: 45c2fc27-5b97-4758-8ba2-20795615f491
+      - id: framework-completion:12
+        stepId: full.build.plan.evidence
+        sequence: 12
+        kind: classic-build-plan
+        status: resolved
+        results: {}
+        receipt:
+          ref: docs/superpowers/plans/2026-12-04-framework-completion-plan.md
+          contentHash: 2ab4f07109621a0f0b0098a1367a26bf8d2b55024a360025aa1048a894fdb058
+          submissionId: 56c94aa7-d777-41c8-b513-d3a18b3d52b2
+      - id: framework-completion:15
+        stepId: full.verify.report.evidence
+        sequence: 15
+        kind: classic-verification-report
+        status: resolved
+        results: {}
+        receipt:
+          ref: docs/superpowers/reports/2026-12-04-framework-completion-verify.md
+          contentHash: 5062e7349f68c2f57b85321e677679262c98255415825488db40577ba4a62297
+          submissionId: ff3f4720-7023-49c1-9ec5-614034e272c7
+    ready: []
+    joins: {}
+    outputs: {}
+    children: []
+    lineage: []
+  sourceRevision: 31
+  sourceHash: 18dacf20b3fcb4f397eadf653959a102d442c7657a7dfbe1dd5f604b33828401
+  pool:
+    version: 3
+    values:
+      - event: open-complete
+      - choice: approved
+        proposal:
+          input:
+            change: framework-completion
+            changeDir: docs/openspec/changes/framework-completion
+            workspaceBaseline:
+              ref: c4d7ab01-aa90-4c34-b2bf-1f9801b8e15d
+          outputs:
+            full.open:
+              event: open-complete
+            full.open.evidence:
+              contentHash: dd07bb142b7cda952774b635581c7af0c0a1b3a68c5b62c85ec9bb5d1619117e
+              ref: docs/openspec/changes/framework-completion
+      - contentHash: dd07bb142b7cda952774b635581c7af0c0a1b3a68c5b62c85ec9bb5d1619117e
+        ref: docs/openspec/changes/framework-completion
+      - contentHash: 04ff40b13c18954a41053b46307cd9de63075fc78a4a4fdcb7748eaff717b45b
+      - choice: approved
+        proposal:
+          input:
+            change: framework-completion
+            changeDir: docs/openspec/changes/framework-completion
+            workspaceBaseline:
+              ref: c4d7ab01-aa90-4c34-b2bf-1f9801b8e15d
+          outputs:
+            full.design.handoff:
+              handoffContext: docs/openspec/changes/framework-completion/proposal.md
+              handoffHash: ede62b1ca59ec2ff1ea8994d774ab6edc4c095d797e0bea6721c2b432c565c3d
+              proposal: "方案：主进程引入 better-sqlite3，openDatabase() 从占位改为真实实现（userData 下
+                jx3-ledger.db、WAL、外键、迁移执行、close）；迁移执行器自研约 60 行，schema_migrations
+                记版本、按文件名排序、每条包事务；原生模块走 electron-builder
+                install-app-deps（npmRebuild: true）并在 asarUnpack 放行；失败降级只扩
+                app:get-info 的 database 字段，不新增 IPC 频道；vitest 仅 node
+                环境覆盖主进程迁移与库文件行为；占位图标用 PNG 帧拼 ICO；打包验证以 release/win-unpacked
+                启动并建库为准。"
+              requirementsEvidence:
+                ref: docs/openspec/changes/framework-completion
+              sourceEvidence:
+                ref: docs/openspec/changes/framework-completion
+      - handoffContext: docs/openspec/changes/framework-completion/proposal.md
+        handoffHash: ede62b1ca59ec2ff1ea8994d774ab6edc4c095d797e0bea6721c2b432c565c3d
+        proposal: "方案：主进程引入 better-sqlite3，openDatabase() 从占位改为真实实现（userData 下
+          jx3-ledger.db、WAL、外键、迁移执行、close）；迁移执行器自研约 60 行，schema_migrations
+          记版本、按文件名排序、每条包事务；原生模块走 electron-builder install-app-deps（npmRebuild:
+          true）并在 asarUnpack 放行；失败降级只扩 app:get-info 的 database 字段，不新增 IPC
+          频道；vitest 仅 node 环境覆盖主进程迁移与库文件行为；占位图标用 PNG 帧拼 ICO；打包验证以
+          release/win-unpacked 启动并建库为准。"
+        requirementsEvidence:
+          ref: docs/openspec/changes/framework-completion
+        sourceEvidence:
+          ref: docs/openspec/changes/framework-completion
+      - designDoc: docs/openspec/changes/framework-completion/design.md
+      - contentHash: 4077ae3b45af91dfcc69d9c988efb97abb54354923d4763c10c0bf1d283ba718
+        ref: docs/openspec/changes/framework-completion/design.md
+      - boundBranch: main
+        buildMode: autonomous
+        directOverride: false
+        isolation: current
+        reviewMode: standard
+        subagentDispatch: null
+        tddMode: tdd
+      - choice: approved
+        proposal:
+          input:
+            change: framework-completion
+            changeDir: docs/openspec/changes/framework-completion
+            workspaceBaseline:
+              ref: c4d7ab01-aa90-4c34-b2bf-1f9801b8e15d
+          outputs:
+            full.build.configure:
+              boundBranch: main
+              buildMode: autonomous
+              directOverride: false
+              isolation: current
+              reviewMode: standard
+              subagentDispatch: null
+              tddMode: tdd
+      - designEvidence:
+          contentHash: 4077ae3b45af91dfcc69d9c988efb97abb54354923d4763c10c0bf1d283ba718
+          ref: docs/openspec/changes/framework-completion/design.md
+        plan: docs/superpowers/plans/2026-12-04-framework-completion-plan.md
+        planEvidence:
+          contentHash: 2ab4f07109621a0f0b0098a1367a26bf8d2b55024a360025aa1048a894fdb058
+          ref: docs/superpowers/plans/2026-12-04-framework-completion-plan.md
+      - contentHash: 2ab4f07109621a0f0b0098a1367a26bf8d2b55024a360025aa1048a894fdb058
+        ref: docs/superpowers/plans/2026-12-04-framework-completion-plan.md
+      - checks:
+          - name: npm run type-check（tsc node + vue-tsc web）
+            note: 两个 tsconfig 均 exit 0，无输出错误
+            result: passed
+          - name: npx eslint . --ext .ts,.vue
+            note: exit 0，无告警
+            result: passed
+          - name: npx vitest run
+            note: 2 个文件 9 个用例全通过（迁移执行器 5 例 + 真实 001_init.sql 建库 4 例）
+            result: passed
+          - name: npm run build（electron-vite build）
+            note: exit 0；out/main/migrations/001_init.sql 由 copySqlMigrations 插件搬运到位
+            result: passed
+          - name: dev 构建启动建库（electron out/main/index.js）
+            note: 窗口标题「剑网三副本账本」；生成 %APPDATA%\jx3-ledger\jx3-ledger.db，六表 +
+              schema_migrations(001_init)，journal_mode=wal，foreign_keys=1
+            result: passed
+          - name: 渲染进程读取数据库状态（CDP Runtime.evaluate → electronAPI.app.getInfo）
+            note: 正常库 ready:true；userDataPath 固定为 C:\Users\xnyf\AppData\Roaming\jx3-ledger
+            result: passed
+          - name: 库文件不可写时的降级（icacls 拒绝写权限后启动）
+            note: 窗口正常显示；渲染进程读到 database:{ready:false,error:'unable to open database
+              file'}；原库文件未损坏
+            result: passed
+          - name: npm run build:win（--dir → rcedit → nsis）
+            note: 产出 release\剑网三副本账本-0.1.0-x64-setup.exe（95.54 MB）+ blockmap；exe 版本信息
+              剑网三副本账本 / 0.1.0 / xnyf
+            result: passed
+          - name: 打包产物启动验证（release\win-unpacked\jx3-ledger.exe）
+            note: 窗口正常；electron=36.9.5；database ready:true；better-sqlite3
+              prebuilds\win32-x64.node 位于 app.asar.unpacked
+            result: passed
+          - name: Electron 内原生模块加载（Electron 31 vs 36 对照）
+            note: Electron 31（Node 20.18）在 new Database() 处硬崩（退出码 0xFFFF7003，无异常栈）；Electron
+              36.9.5（Node 22.19）建表查询正常，故升级 Electron 并记入 walkthrough.md
+            result: passed
+        event: build-complete
+      - contentHash: 5062e7349f68c2f57b85321e677679262c98255415825488db40577ba4a62297
+        ref: docs/superpowers/reports/2026-12-04-framework-completion-verify.md
+      - checks:
+          - name: npm run type-check
+            note: tsc -p tsconfig.node.json 与 vue-tsc -p tsconfig.web.json 均 exit 0
+            result: passed
+          - name: npx eslint . --ext .ts,.vue
+            note: exit 0，无告警
+            result: passed
+          - name: npx vitest run
+            note: 2 文件 / 9 用例全通过，覆盖迁移执行器、真实建库、幂等、增量、失败回滚
+            result: passed
+          - name: npm run build（electron-vite build）
+            note: exit 0，out/main/migrations/001_init.sql 已搬运
+            result: passed
+          - name: 启动建库 + 表结构与 PRAGMA 校验
+            note: 六表 + schema_migrations，journal_mode=wal，foreign_keys=1，库位于
+              %APPDATA%\jx3-ledger
+            result: passed
+          - name: 渲染进程读取 database 状态（正常）
+            note: CDP 求值
+              electronAPI.app.getInfo()：ready:true，userDataPath=C:\Users\xnyf\AppData\Roaming\jx3-ledger
+            result: passed
+          - name: 渲染进程读取 database 状态（库不可写）
+            note: icacls 拒绝写后启动：窗口正常，ready:false，error='unable to open database file'，原文件完好
+            result: passed
+          - name: npm run build:win
+            note: 产出 NSIS 安装包 95.54 MB，exe 版本信息与图标正确
+            result: passed
+          - name: 打包产物启动 + asar 外原生模块
+            note: release\win-unpacked\jx3-ledger.exe 窗口正常，database
+              ready:true，win32-x64.node 在 app.asar.unpacked
+            result: passed
+          - name: Electron 内原生模块加载（31 vs 36 对照）
+            note: Electron 31 在 new Database() 硬崩（0xFFFF7003）；Electron 36.9.5 建表查询正常
+            result: passed
+        event: verification-ready
+        verificationReport: docs/superpowers/reports/2026-12-04-framework-completion-verify.md
+      - choice: local
+        proposal:
+          input:
+            change: framework-completion
+            changeDir: docs/openspec/changes/framework-completion
+            workspaceBaseline:
+              ref: c4d7ab01-aa90-4c34-b2bf-1f9801b8e15d
+          outputs:
+            full.archive.prepare:
+              summary: 仅执行 OpenSpec 归档：change 移入
+                docs/openspec/changes/archive，local-persistence 规格合入
+                docs/openspec/specs；不创建 Git 提交、不推送，提交由用户自行完成
+              targetBranch: main
+      - summary: 仅执行 OpenSpec 归档：change 移入
+          docs/openspec/changes/archive，local-persistence 规格合入
+          docs/openspec/specs；不创建 Git 提交、不推送，提交由用户自行完成
+        targetBranch: main
+      - baseCommit: e9b019dda2a14d0c51e5014fe68235a784a6a5dd
+        deliveryAction: local
+        deliveryPaths:
+          - build/icon.ico
+          - build/icon.png
+          - electron-builder.yml
+          - electron.vite.config.ts
+          - package-lock.json
+          - package.json
+          - scripts/generate-icon.mjs
+          - scripts/package-win.mjs
+          - src/main/database/README.md
+          - src/main/database/connect.ts
+          - src/main/database/index.ts
+          - src/main/database/migrator.ts
+          - src/main/database/runtime.ts
+          - src/main/index.ts
+          - src/main/window.ts
+          - src/renderer/views/SettingsView.vue
+          - src/shared/types.ts
+          - tests/database.test.ts
+          - tests/migrations.test.ts
+          - vitest.config.ts
+        targetBranch: main
+        verifiedBranch: main
+      - archiveDirectory: docs/openspec/changes/archive/2026-12-04-framework-completion
+      - sequence: 9
+        value:
+          boundBranch: main
+          buildMode: autonomous
+          directOverride: false
+          isolation: current
+          reviewMode: standard
+          subagentDispatch: null
+          tddMode: tdd
+      - sequence: 10
+        value:
+          choice: approved
+          proposal:
+            input:
+              change: framework-completion
+              changeDir: docs/openspec/changes/framework-completion
+              workspaceBaseline:
+                ref: c4d7ab01-aa90-4c34-b2bf-1f9801b8e15d
+            outputs:
+              full.build.configure:
+                boundBranch: main
+                buildMode: autonomous
+                directOverride: false
+                isolation: current
+                reviewMode: standard
+                subagentDispatch: null
+                tddMode: tdd
+      - sequence: 6
+        value:
+          choice: approved
+          proposal:
+            input:
+              change: framework-completion
+              changeDir: docs/openspec/changes/framework-completion
+              workspaceBaseline:
+                ref: c4d7ab01-aa90-4c34-b2bf-1f9801b8e15d
+            outputs:
+              full.design.handoff:
+                handoffContext: docs/openspec/changes/framework-completion/proposal.md
+                handoffHash: ede62b1ca59ec2ff1ea8994d774ab6edc4c095d797e0bea6721c2b432c565c3d
+                proposal: "方案：主进程引入 better-sqlite3，openDatabase() 从占位改为真实实现（userData 下
+                  jx3-ledger.db、WAL、外键、迁移执行、close）；迁移执行器自研约 60
+                  行，schema_migrations 记版本、按文件名排序、每条包事务；原生模块走 electron-builder
+                  install-app-deps（npmRebuild: true）并在 asarUnpack 放行；失败降级只扩
+                  app:get-info 的 database 字段，不新增 IPC 频道；vitest 仅 node
+                  环境覆盖主进程迁移与库文件行为；占位图标用 PNG 帧拼 ICO；打包验证以 release/win-unpacked
+                  启动并建库为准。"
+                requirementsEvidence:
+                  ref: docs/openspec/changes/framework-completion
+                sourceEvidence:
+                  ref: docs/openspec/changes/framework-completion
+      - sequence: 7
+        value:
+          designDoc: docs/openspec/changes/framework-completion/design.md
+      - sequence: 8
+        value:
+          contentHash: 4077ae3b45af91dfcc69d9c988efb97abb54354923d4763c10c0bf1d283ba718
+          ref: docs/openspec/changes/framework-completion/design.md
+      - sequence: 5
+        value:
+          handoffContext: docs/openspec/changes/framework-completion/proposal.md
+          handoffHash: ede62b1ca59ec2ff1ea8994d774ab6edc4c095d797e0bea6721c2b432c565c3d
+          proposal: "方案：主进程引入 better-sqlite3，openDatabase() 从占位改为真实实现（userData 下
+            jx3-ledger.db、WAL、外键、迁移执行、close）；迁移执行器自研约 60 行，schema_migrations
+            记版本、按文件名排序、每条包事务；原生模块走 electron-builder install-app-deps（npmRebuild:
+            true）并在 asarUnpack 放行；失败降级只扩 app:get-info 的 database 字段，不新增 IPC
+            频道；vitest 仅 node 环境覆盖主进程迁移与库文件行为；占位图标用 PNG 帧拼 ICO；打包验证以
+            release/win-unpacked 启动并建库为准。"
+          requirementsEvidence:
+            ref: docs/openspec/changes/framework-completion
+          sourceEvidence:
+            ref: docs/openspec/changes/framework-completion
+      - sequence: 1
+        value:
+          event: open-complete
+      - sequence: 3
+        value:
+          choice: approved
+          proposal:
+            input:
+              change: framework-completion
+              changeDir: docs/openspec/changes/framework-completion
+              workspaceBaseline:
+                ref: c4d7ab01-aa90-4c34-b2bf-1f9801b8e15d
+            outputs:
+              full.open:
+                event: open-complete
+              full.open.evidence:
+                contentHash: dd07bb142b7cda952774b635581c7af0c0a1b3a68c5b62c85ec9bb5d1619117e
+                ref: docs/openspec/changes/framework-completion
+      - sequence: 2
+        value:
+          contentHash: dd07bb142b7cda952774b635581c7af0c0a1b3a68c5b62c85ec9bb5d1619117e
+          ref: docs/openspec/changes/framework-completion
+      - sequence: 4
+        value:
+          contentHash: 04ff40b13c18954a41053b46307cd9de63075fc78a4a4fdcb7748eaff717b45b
+      - sequence: 11
+        value:
+          designEvidence:
+            contentHash: 4077ae3b45af91dfcc69d9c988efb97abb54354923d4763c10c0bf1d283ba718
+            ref: docs/openspec/changes/framework-completion/design.md
+          plan: docs/superpowers/plans/2026-12-04-framework-completion-plan.md
+          planEvidence:
+            contentHash: 2ab4f07109621a0f0b0098a1367a26bf8d2b55024a360025aa1048a894fdb058
+            ref: docs/superpowers/plans/2026-12-04-framework-completion-plan.md
+      - sequence: 12
+        value:
+          contentHash: 2ab4f07109621a0f0b0098a1367a26bf8d2b55024a360025aa1048a894fdb058
+          ref: docs/superpowers/plans/2026-12-04-framework-completion-plan.md
+      - sequence: 13
+        value:
+          checks:
+            - name: npm run type-check（tsc node + vue-tsc web）
+              note: 两个 tsconfig 均 exit 0，无输出错误
+              result: passed
+            - name: npx eslint . --ext .ts,.vue
+              note: exit 0，无告警
+              result: passed
+            - name: npx vitest run
+              note: 2 个文件 9 个用例全通过（迁移执行器 5 例 + 真实 001_init.sql 建库 4 例）
+              result: passed
+            - name: npm run build（electron-vite build）
+              note: exit 0；out/main/migrations/001_init.sql 由 copySqlMigrations 插件搬运到位
+              result: passed
+            - name: dev 构建启动建库（electron out/main/index.js）
+              note: 窗口标题「剑网三副本账本」；生成 %APPDATA%\jx3-ledger\jx3-ledger.db，六表 +
+                schema_migrations(001_init)，journal_mode=wal，foreign_keys=1
+              result: passed
+            - name: 渲染进程读取数据库状态（CDP Runtime.evaluate → electronAPI.app.getInfo）
+              note: 正常库 ready:true；userDataPath 固定为 C:\Users\xnyf\AppData\Roaming\jx3-ledger
+              result: passed
+            - name: 库文件不可写时的降级（icacls 拒绝写权限后启动）
+              note: 窗口正常显示；渲染进程读到 database:{ready:false,error:'unable to open database
+                file'}；原库文件未损坏
+              result: passed
+            - name: npm run build:win（--dir → rcedit → nsis）
+              note: 产出 release\剑网三副本账本-0.1.0-x64-setup.exe（95.54 MB）+ blockmap；exe 版本信息
+                剑网三副本账本 / 0.1.0 / xnyf
+              result: passed
+            - name: 打包产物启动验证（release\win-unpacked\jx3-ledger.exe）
+              note: 窗口正常；electron=36.9.5；database ready:true；better-sqlite3
+                prebuilds\win32-x64.node 位于 app.asar.unpacked
+              result: passed
+            - name: Electron 内原生模块加载（Electron 31 vs 36 对照）
+              note: Electron 31（Node 20.18）在 new Database() 处硬崩（退出码 0xFFFF7003，无异常栈）；Electron
+                36.9.5（Node 22.19）建表查询正常，故升级 Electron 并记入 walkthrough.md
+              result: passed
+          event: build-complete
+      - sequence: 15
+        value:
+          contentHash: 5062e7349f68c2f57b85321e677679262c98255415825488db40577ba4a62297
+          ref: docs/superpowers/reports/2026-12-04-framework-completion-verify.md
+      - sequence: 14
+        value:
+          checks:
+            - name: npm run type-check
+              note: tsc -p tsconfig.node.json 与 vue-tsc -p tsconfig.web.json 均 exit 0
+              result: passed
+            - name: npx eslint . --ext .ts,.vue
+              note: exit 0，无告警
+              result: passed
+            - name: npx vitest run
+              note: 2 文件 / 9 用例全通过，覆盖迁移执行器、真实建库、幂等、增量、失败回滚
+              result: passed
+            - name: npm run build（electron-vite build）
+              note: exit 0，out/main/migrations/001_init.sql 已搬运
+              result: passed
+            - name: 启动建库 + 表结构与 PRAGMA 校验
+              note: 六表 + schema_migrations，journal_mode=wal，foreign_keys=1，库位于
+                %APPDATA%\jx3-ledger
+              result: passed
+            - name: 渲染进程读取 database 状态（正常）
+              note: CDP 求值
+                electronAPI.app.getInfo()：ready:true，userDataPath=C:\Users\xnyf\AppData\Roaming\jx3-ledger
+              result: passed
+            - name: 渲染进程读取 database 状态（库不可写）
+              note: icacls 拒绝写后启动：窗口正常，ready:false，error='unable to open database file'，原文件完好
+              result: passed
+            - name: npm run build:win
+              note: 产出 NSIS 安装包 95.54 MB，exe 版本信息与图标正确
+              result: passed
+            - name: 打包产物启动 + asar 外原生模块
+              note: release\win-unpacked\jx3-ledger.exe 窗口正常，database
+                ready:true，win32-x64.node 在 app.asar.unpacked
+              result: passed
+            - name: Electron 内原生模块加载（31 vs 36 对照）
+              note: Electron 31 在 new Database() 硬崩（0xFFFF7003）；Electron 36.9.5 建表查询正常
+              result: passed
+          event: verification-ready
+          verificationReport: docs/superpowers/reports/2026-12-04-framework-completion-verify.md
+      - sequence: 17
+        value:
+          choice: local
+          proposal:
+            input:
+              change: framework-completion
+              changeDir: docs/openspec/changes/framework-completion
+              workspaceBaseline:
+                ref: c4d7ab01-aa90-4c34-b2bf-1f9801b8e15d
+            outputs:
+              full.archive.prepare:
+                summary: 仅执行 OpenSpec 归档：change 移入
+                  docs/openspec/changes/archive，local-persistence 规格合入
+                  docs/openspec/specs；不创建 Git 提交、不推送，提交由用户自行完成
+                targetBranch: main
+      - sequence: 16
+        value:
+          summary: 仅执行 OpenSpec 归档：change 移入
+            docs/openspec/changes/archive，local-persistence 规格合入
+            docs/openspec/specs；不创建 Git 提交、不推送，提交由用户自行完成
+          targetBranch: main
+      - sequence: 18
+        value:
+          baseCommit: e9b019dda2a14d0c51e5014fe68235a784a6a5dd
+          deliveryAction: local
+          deliveryPaths:
+            - build/icon.ico
+            - build/icon.png
+            - electron-builder.yml
+            - electron.vite.config.ts
+            - package-lock.json
+            - package.json
+            - scripts/generate-icon.mjs
+            - scripts/package-win.mjs
+            - src/main/database/README.md
+            - src/main/database/connect.ts
+            - src/main/database/index.ts
+            - src/main/database/migrator.ts
+            - src/main/database/runtime.ts
+            - src/main/index.ts
+            - src/main/window.ts
+            - src/renderer/views/SettingsView.vue
+            - src/shared/types.ts
+            - tests/database.test.ts
+            - tests/migrations.test.ts
+            - vitest.config.ts
+          targetBranch: main
+          verifiedBranch: main
+      - sequence: 19
+        value:
+          archiveDirectory: docs/openspec/changes/archive/2026-12-04-framework-completion
+    nodes:
+      - key: full.open
+        value: 0
+        left: null
+        right: null
+        height: 1
+      - key: full.open.evidence
+        value: 2
+        left: null
+        right: null
+        height: 1
+      - key: full.open.confirm
+        value: 1
+        left: 0
+        right: 1
+        height: 2
+      - key: full.open.revalidate
+        value: 3
+        left: null
+        right: null
+        height: 1
+      - key: full.open.evidence
+        value: 2
+        left: null
+        right: 3
+        height: 2
+      - key: full.open.confirm
+        value: 1
+        left: 0
+        right: 4
+        height: 3
+      - key: full.design.confirm
+        value: 4
+        left: null
+        right: null
+        height: 1
+      - key: full.open
+        value: 0
+        left: null
+        right: null
+        height: 1
+      - key: full.design.handoff
+        value: 5
+        left: 6
+        right: 7
+        height: 2
+      - key: full.open.confirm
+        value: 1
+        left: 8
+        right: 4
+        height: 3
+      - key: full.design.confirm
+        value: 4
+        left: null
+        right: null
+        height: 1
+      - key: full.design.evidence
+        value: 7
+        left: null
+        right: null
+        height: 1
+      - key: full.design.document
+        value: 6
+        left: 10
+        right: 11
+        height: 2
+      - key: full.design.handoff
+        value: 5
+        left: 12
+        right: 7
+        height: 3
+      - key: full.open.confirm
+        value: 1
+        left: 13
+        right: 4
+        height: 4
+      - key: full.build.configure
+        value: 8
+        left: null
+        right: null
+        height: 1
+      - key: full.design.confirm
+        value: 4
+        left: null
+        right: null
+        height: 1
+      - key: full.build.confirm
+        value: 9
+        left: 15
+        right: 16
+        height: 2
+      - key: full.design.handoff
+        value: 5
+        left: 11
+        right: 7
+        height: 2
+      - key: full.design.document
+        value: 6
+        left: 17
+        right: 18
+        height: 3
+      - key: full.open.confirm
+        value: 1
+        left: 19
+        right: 4
+        height: 4
+      - key: full.build.plan
+        value: 10
+        left: null
+        right: null
+        height: 1
+      - key: full.design.confirm
+        value: 4
+        left: null
+        right: null
+        height: 1
+      - key: full.build.plan.evidence
+        value: 11
+        left: 21
+        right: 22
+        height: 2
+      - key: full.build.confirm
+        value: 9
+        left: 15
+        right: 23
+        height: 3
+      - key: full.open.confirm
+        value: 1
+        left: 18
+        right: 4
+        height: 3
+      - key: full.design.document
+        value: 6
+        left: 24
+        right: 25
+        height: 4
+      - key: full.build.execute
+        value: 12
+        left: null
+        right: null
+        height: 1
+      - key: full.build.confirm
+        value: 9
+        left: 15
+        right: 27
+        height: 2
+      - key: full.build.plan.evidence
+        value: 11
+        left: null
+        right: 22
+        height: 2
+      - key: full.build.plan
+        value: 10
+        left: 28
+        right: 29
+        height: 3
+      - key: full.design.document
+        value: 6
+        left: 30
+        right: 25
+        height: 4
+      - key: full.open.evidence
+        value: 2
+        left: null
+        right: null
+        height: 1
+      - key: full.verify.run
+        value: 14
+        left: null
+        right: null
+        height: 1
+      - key: full.verify.report.evidence
+        value: 13
+        left: null
+        right: 33
+        height: 2
+      - key: full.open.revalidate
+        value: 3
+        left: 32
+        right: 34
+        height: 3
+      - key: full.open.confirm
+        value: 1
+        left: 18
+        right: 35
+        height: 4
+      - key: full.design.document
+        value: 6
+        left: 30
+        right: 36
+        height: 5
+      - key: full.archive.confirm
+        value: 15
+        left: null
+        right: null
+        height: 1
+      - key: full.build.configure
+        value: 8
+        left: null
+        right: null
+        height: 1
+      - key: full.archive.prepare
+        value: 16
+        left: 38
+        right: 39
+        height: 2
+      - key: full.build.confirm
+        value: 9
+        left: 40
+        right: 27
+        height: 3
+      - key: full.build.plan
+        value: 10
+        left: 41
+        right: 29
+        height: 4
+      - key: full.design.document
+        value: 6
+        left: 42
+        right: 36
+        height: 5
+      - key: full.archive.preflight
+        value: 17
+        left: null
+        right: null
+        height: 1
+      - key: full.archive.confirm
+        value: 15
+        left: null
+        right: 44
+        height: 2
+      - key: full.build.confirm
+        value: 9
+        left: 39
+        right: 27
+        height: 2
+      - key: full.archive.prepare
+        value: 16
+        left: 45
+        right: 46
+        height: 3
+      - key: full.build.plan
+        value: 10
+        left: 47
+        right: 29
+        height: 4
+      - key: full.design.document
+        value: 6
+        left: 48
+        right: 36
+        height: 5
+      - key: full.archive.confirm
+        value: 15
+        left: null
+        right: null
+        height: 1
+      - key: full.archive.preflight
+        value: 17
+        left: null
+        right: null
+        height: 1
+      - key: full.archive.execute
+        value: 18
+        left: 50
+        right: 51
+        height: 2
+      - key: full.archive.prepare
+        value: 16
+        left: 52
+        right: 46
+        height: 3
+      - key: full.build.plan
+        value: 10
+        left: 53
+        right: 29
+        height: 4
+      - key: full.design.document
+        value: 6
+        left: 54
+        right: 36
+        height: 5
+      - key: full.build.configure
+        value: 19
+        left: null
+        right: null
+        height: 1
+      - key: full.design.confirm
+        value: 21
+        left: null
+        right: null
+        height: 1
+      - key: full.build.confirm
+        value: 20
+        left: 56
+        right: 57
+        height: 2
+      - key: full.design.evidence
+        value: 23
+        left: null
+        right: null
+        height: 1
+      - key: full.open
+        value: 25
+        left: null
+        right: null
+        height: 1
+      - key: full.design.handoff
+        value: 24
+        left: 59
+        right: 60
+        height: 2
+      - key: full.open.revalidate
+        value: 28
+        left: null
+        right: null
+        height: 1
+      - key: full.open.evidence
+        value: 27
+        left: null
+        right: 62
+        height: 2
+      - key: full.open.confirm
+        value: 26
+        left: 61
+        right: 63
+        height: 3
+      - key: full.design.document
+        value: 22
+        left: 58
+        right: 64
+        height: 4
+      - key: full.build.plan
+        value: 29
+        left: null
+        right: null
+        height: 1
+      - key: full.design.confirm
+        value: 21
+        left: null
+        right: null
+        height: 1
+      - key: full.build.plan.evidence
+        value: 30
+        left: 66
+        right: 67
+        height: 2
+      - key: full.build.confirm
+        value: 20
+        left: 56
+        right: 68
+        height: 3
+      - key: full.design.document
+        value: 22
+        left: 69
+        right: 64
+        height: 4
+      - key: full.build.execute
+        value: 31
+        left: null
+        right: null
+        height: 1
+      - key: full.build.confirm
+        value: 20
+        left: 56
+        right: 71
+        height: 2
+      - key: full.build.plan.evidence
+        value: 30
+        left: null
+        right: 67
+        height: 2
+      - key: full.build.plan
+        value: 29
+        left: 72
+        right: 73
+        height: 3
+      - key: full.design.document
+        value: 22
+        left: 74
+        right: 64
+        height: 4
+      - key: full.open.evidence
+        value: 27
+        left: null
+        right: null
+        height: 1
+      - key: full.verify.run
+        value: 33
+        left: null
+        right: null
+        height: 1
+      - key: full.verify.report.evidence
+        value: 32
+        left: null
+        right: 77
+        height: 2
+      - key: full.open.revalidate
+        value: 28
+        left: 76
+        right: 78
+        height: 3
+      - key: full.open.confirm
+        value: 26
+        left: 61
+        right: 79
+        height: 4
+      - key: full.design.document
+        value: 22
+        left: 74
+        right: 80
+        height: 5
+      - key: full.archive.confirm
+        value: 34
+        left: null
+        right: null
+        height: 1
+      - key: full.build.configure
+        value: 19
+        left: null
+        right: null
+        height: 1
+      - key: full.archive.prepare
+        value: 35
+        left: 82
+        right: 83
+        height: 2
+      - key: full.build.confirm
+        value: 20
+        left: 84
+        right: 71
+        height: 3
+      - key: full.build.plan
+        value: 29
+        left: 85
+        right: 73
+        height: 4
+      - key: full.design.document
+        value: 22
+        left: 86
+        right: 80
+        height: 5
+      - key: full.archive.preflight
+        value: 36
+        left: null
+        right: null
+        height: 1
+      - key: full.archive.confirm
+        value: 34
+        left: null
+        right: 88
+        height: 2
+      - key: full.build.confirm
+        value: 20
+        left: 83
+        right: 71
+        height: 2
+      - key: full.archive.prepare
+        value: 35
+        left: 89
+        right: 90
+        height: 3
+      - key: full.build.plan
+        value: 29
+        left: 91
+        right: 73
+        height: 4
+      - key: full.design.document
+        value: 22
+        left: 92
+        right: 80
+        height: 5
+      - key: full.archive.confirm
+        value: 34
+        left: null
+        right: null
+        height: 1
+      - key: full.archive.preflight
+        value: 36
+        left: null
+        right: null
+        height: 1
+      - key: full.archive.execute
+        value: 37
+        left: 94
+        right: 95
+        height: 2
+      - key: full.archive.prepare
+        value: 35
+        left: 96
+        right: 90
+        height: 3
+      - key: full.build.plan
+        value: 29
+        left: 97
+        right: 73
+        height: 4
+      - key: full.design.document
+        value: 22
+        left: 98
+        right: 80
+        height: 5
+      - key: full.open
+        value: 25
+        left: null
+        right: null
+        height: 1
+      - key: full.open.evidence
+        value: 27
+        left: null
+        right: null
+        height: 1
+      - key: full.open.confirm
+        value: 26
+        left: 100
+        right: 101
+        height: 2
+      - key: full.open.revalidate
+        value: 28
+        left: null
+        right: null
+        height: 1
+      - key: full.open.evidence
+        value: 27
+        left: null
+        right: 103
+        height: 2
+      - key: full.open.confirm
+        value: 26
+        left: 100
+        right: 104
+        height: 3
+      - key: full.design.confirm
+        value: 21
+        left: null
+        right: null
+        height: 1
+      - key: full.open
+        value: 25
+        left: null
+        right: null
+        height: 1
+      - key: full.design.handoff
+        value: 24
+        left: 106
+        right: 107
+        height: 2
+      - key: full.open.confirm
+        value: 26
+        left: 108
+        right: 104
+        height: 3
+      - key: full.design.confirm
+        value: 21
+        left: null
+        right: null
+        height: 1
+      - key: full.design.evidence
+        value: 23
+        left: null
+        right: null
+        height: 1
+      - key: full.design.document
+        value: 22
+        left: 110
+        right: 111
+        height: 2
+      - key: full.design.handoff
+        value: 24
+        left: 112
+        right: 107
+        height: 3
+      - key: full.open.confirm
+        value: 26
+        left: 113
+        right: 104
+        height: 4
+      - key: full.open.evidence
+        value: 27
+        left: null
+        right: null
+        height: 1
+      - key: full.open
+        value: 25
+        left: null
+        right: 115
+        height: 2
+      - key: full.design.handoff
+        value: 24
+        left: null
+        right: null
+        height: 1
+      - key: full.open.confirm
+        value: 26
+        left: null
+        right: null
+        height: 1
+      - key: full.open.revalidate
+        value: 28
+        left: null
+        right: null
+        height: 1
+      - key: full.open.evidence
+        value: 27
+        left: 118
+        right: 119
+        height: 2
+      - key: full.open
+        value: 25
+        left: 117
+        right: 120
+        height: 3
+      - key: full.build.configure
+        value: 19
+        left: null
+        right: null
+        height: 1
+      - key: full.design.document
+        value: 22
+        left: null
+        right: null
+        height: 1
+      - key: full.design.handoff
+        value: 24
+        left: null
+        right: null
+        height: 1
+      - key: full.design.evidence
+        value: 23
+        left: 123
+        right: 124
+        height: 2
+      - key: full.design.confirm
+        value: 21
+        left: 122
+        right: 125
+        height: 3
+      - key: full.open
+        value: 25
+        left: 126
+        right: 120
+        height: 4
+      - key: full.archive.prepare
+        value: 35
+        left: null
+        right: null
+        height: 1
+      - key: full.build.confirm
+        value: 20
+        left: null
+        right: null
+        height: 1
+      - key: full.build.configure
+        value: 19
+        left: 128
+        right: 129
+        height: 2
+      - key: full.build.plan.evidence
+        value: 30
+        left: null
+        right: null
+        height: 1
+      - key: full.build.plan
+        value: 29
+        left: null
+        right: 131
+        height: 2
+      - key: full.build.execute
+        value: 31
+        left: 130
+        right: 132
+        height: 3
+      - key: full.open.revalidate
+        value: 28
+        left: null
+        right: null
+        height: 1
+      - key: full.verify.run
+        value: 33
+        left: null
+        right: null
+        height: 1
+      - key: full.verify.report.evidence
+        value: 32
+        left: 134
+        right: 135
+        height: 2
+      - key: full.open.evidence
+        value: 27
+        left: 118
+        right: 136
+        height: 3
+      - key: full.open
+        value: 25
+        left: 125
+        right: 137
+        height: 4
+      - key: full.design.confirm
+        value: 21
+        left: 133
+        right: 138
+        height: 5
+      - key: full.open
+        value: 25
+        left: null
+        right: null
+        height: 1
+      - key: full.design.confirm
+        value: 21
+        left: null
+        right: null
+        height: 1
+      - key: full.design.handoff
+        value: 24
+        left: null
+        right: null
+        height: 1
+      - key: full.design.document
+        value: 22
+        left: 141
+        right: 142
+        height: 2
+      - key: full.open.confirm
+        value: 26
+        left: null
+        right: null
+        height: 1
+      - key: full.open.revalidate
+        value: 28
+        left: null
+        right: null
+        height: 1
+      - key: full.open.evidence
+        value: 27
+        left: 144
+        right: 145
+        height: 2
+      - key: full.open
+        value: 25
+        left: 143
+        right: 146
+        height: 3
+      - key: full.build.configure
+        value: 19
+        left: null
+        right: null
+        height: 1
+      - key: full.build.plan
+        value: 29
+        left: null
+        right: null
+        height: 1
+      - key: full.build.confirm
+        value: 20
+        left: 148
+        right: 149
+        height: 2
+      - key: full.design.document
+        value: 22
+        left: null
+        right: null
+        height: 1
+      - key: full.design.handoff
+        value: 24
+        left: null
+        right: null
+        height: 1
+      - key: full.design.evidence
+        value: 23
+        left: 151
+        right: 152
+        height: 2
+      - key: full.design.confirm
+        value: 21
+        left: 150
+        right: 153
+        height: 3
+      - key: full.open
+        value: 25
+        left: 154
+        right: 146
+        height: 4
+      - key: full.build.execute
+        value: 31
+        left: null
+        right: null
+        height: 1
+      - key: full.build.plan.evidence
+        value: 30
+        left: null
+        right: null
+        height: 1
+      - key: full.build.plan
+        value: 29
+        left: 156
+        right: 157
+        height: 2
+      - key: full.build.confirm
+        value: 20
+        left: 148
+        right: 158
+        height: 3
+      - key: full.verify.run
+        value: 33
+        left: null
+        right: null
+        height: 1
+      - key: full.open.revalidate
+        value: 28
+        left: null
+        right: 160
+        height: 2
+      - key: full.open.evidence
+        value: 27
+        left: 144
+        right: 161
+        height: 3
+      - key: full.open
+        value: 25
+        left: 153
+        right: 162
+        height: 4
+      - key: full.design.confirm
+        value: 21
+        left: 159
+        right: 163
+        height: 5
+    maps:
+      - null
+      - 2
+      - 5
+      - 9
+      - 14
+      - 20
+      - 26
+      - 31
+      - 37
+      - 43
+      - 49
+      - 55
+      - 65
+      - 70
+      - 75
+      - 81
+      - 87
+      - 93
+      - 99
+      - 102
+      - 105
+      - 109
+      - 114
+      - 116
+      - 121
+      - 127
+      - 139
+      - 140
+      - 147
+      - 155
+      - 164
+    bindings:
+      - path:
+          - actions
+          - "0"
+          - input
+          - outputs
+        map: 0
+      - path:
+          - actions
+          - "1"
+          - input
+          - outputs
+        map: 1
+      - path:
+          - actions
+          - "2"
+          - input
+          - outputs
+        map: 2
+      - path:
+          - actions
+          - "3"
+          - input
+          - outputs
+        map: 3
+      - path:
+          - actions
+          - "4"
+          - input
+          - outputs
+        map: 4
+      - path:
+          - actions
+          - "5"
+          - input
+          - outputs
+        map: 5
+      - path:
+          - actions
+          - "6"
+          - input
+          - outputs
+        map: 6
+      - path:
+          - actions
+          - "7"
+          - input
+          - outputs
+        map: 7
+      - path:
+          - actions
+          - "8"
+          - input
+          - outputs
+        map: 8
+      - path:
+          - actions
+          - "9"
+          - input
+          - outputs
+        map: 9
+      - path:
+          - actions
+          - "10"
+          - input
+          - outputs
+        map: 10
+      - path:
+          - actions
+          - "11"
+          - input
+          - outputs
+        map: 11
+      - path:
+          - actionContexts
+          - framework-completion:1
+          - results
+        map: 0
+      - path:
+          - actionContexts
+          - framework-completion:11
+          - results
+        map: 12
+      - path:
+          - actionContexts
+          - framework-completion:13
+          - results
+        map: 13
+      - path:
+          - actionContexts
+          - framework-completion:14
+          - results
+        map: 14
+      - path:
+          - actionContexts
+          - framework-completion:16
+          - results
+        map: 15
+      - path:
+          - actionContexts
+          - framework-completion:18
+          - results
+        map: 16
+      - path:
+          - actionContexts
+          - framework-completion:19
+          - results
+        map: 17
+      - path:
+          - actionContexts
+          - framework-completion:20
+          - results
+        map: 18
+      - path:
+          - actionContexts
+          - framework-completion:4
+          - results
+        map: 19
+      - path:
+          - actionContexts
+          - framework-completion:5
+          - results
+        map: 20
+      - path:
+          - actionContexts
+          - framework-completion:7
+          - results
+        map: 21
+      - path:
+          - actionContexts
+          - framework-completion:9
+          - results
+        map: 22
+      - path:
+          - outputs
+        map: 18
+      - path:
+          - waits
+          - "0"
+          - results
+        map: 23
+      - path:
+          - waits
+          - "1"
+          - results
+        map: 24
+      - path:
+          - waits
+          - "2"
+          - results
+        map: 25
+      - path:
+          - waits
+          - "3"
+          - results
+        map: 26
+      - path:
+          - evidenceWaits
+          - "0"
+          - results
+        map: 27
+      - path:
+          - evidenceWaits
+          - "1"
+          - results
+        map: 28
+      - path:
+          - evidenceWaits
+          - "2"
+          - results
+        map: 29
+      - path:
+          - evidenceWaits
+          - "3"
+          - results
+        map: 30
+  storageHash: be18e213ec84566ee7a40322ad5df6b9d95fbcd6fd10c1f6c88eb0350024e7b1
+direct_override: false
+handoff_context: docs/openspec/changes/archive/2026-12-04-framework-completion/proposal.md
+handoff_hash: ede62b1ca59ec2ff1ea8994d774ab6edc4c095d797e0bea6721c2b432c565c3d
+classic_profile: null
+classic_migration: null
+check_epoch: 6

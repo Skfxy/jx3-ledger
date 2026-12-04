@@ -1,7 +1,15 @@
 import { app, BrowserWindow } from 'electron'
+import { join } from 'node:path'
 import { APP_ID } from '@shared/constants'
 import { registerIpc } from '@main/ipc'
 import { createMainWindow, getMainWindow } from '@main/window'
+import { closeDatabase, initDatabase } from '@main/database/runtime'
+
+// userData 目录必须显式钉死：dev 模式下 app.getName() 是 "Electron"，
+// 打包后才是产品名，不钉就会出现「同一个用户两套账本库」。
+// 必须在 requestSingleInstanceLock 之前设置，单实例锁也依赖这个目录。
+app.setName('jx3-ledger')
+app.setPath('userData', join(app.getPath('appData'), 'jx3-ledger'))
 
 // 单实例：第二个实例启动时唤起已有窗口，而不是再开一个
 const gotLock = app.requestSingleInstanceLock()
@@ -24,10 +32,17 @@ app.whenReady().then(() => {
   registerIpc()
   createMainWindow()
 
+  // 先起窗口再初始化数据库：库坏了也要让用户看见错误提示，而不是白屏
+  initDatabase()
+
   app.on('activate', () => {
     // macOS：点击 Dock 图标且无窗口时重建
     if (BrowserWindow.getAllWindows().length === 0) createMainWindow()
   })
+})
+
+app.on('will-quit', () => {
+  closeDatabase()
 })
 
 app.on('window-all-closed', () => {

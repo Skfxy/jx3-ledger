@@ -2,6 +2,7 @@ import { app, BrowserWindow, shell } from 'electron'
 import { join } from 'node:path'
 import type { AppInfo } from '@shared/types'
 import { WINDOW_DEFAULT } from '@shared/constants'
+import { getDatabaseStatus } from '@main/database/runtime'
 
 /** 主窗口引用，供 IPC 与后续托盘逻辑使用 */
 let mainWindow: BrowserWindow | null = null
@@ -76,6 +77,7 @@ export function collectAppInfo(): AppInfo {
     node: process.versions.node,
     platform: process.platform,
     arch: process.arch,
-    userDataPath: app.getPath('userData')
+    userDataPath: app.getPath('userData'),
+    database: getDatabaseStatus()
   }
 }

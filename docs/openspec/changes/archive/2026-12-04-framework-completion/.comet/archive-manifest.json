@@ -1,0 +1,46 @@
+{
+  "schema": "comet.classic.archive-manifest.v2",
+  "execution": {
+    "workflow": {
+      "id": "comet-classic-full",
+      "version": "2",
+      "hash": "7ce8fdaf0677ac46e6ccb70901eeb1f45a032d4eac90d4af3ffd9a5d906f5bbe"
+    },
+    "runId": "framework-completion",
+    "actionId": "framework-completion:19",
+    "attempt": 1,
+    "inputHash": "40c10f63c57d1d0cf5c34cddfc64a81ebddc2c4987333997885bc27374612d1a",
+    "claimToken": "portable-5d611fcbc841414662beea693a9f873b68fd2a2b384b27a0ddf146d5366bb0f4"
+  },
+  "activeRef": "docs/openspec/changes/framework-completion",
+  "archiveRef": "docs/openspec/changes/archive/2026-12-04-framework-completion",
+  "stateRef": "docs/openspec/changes/archive/2026-12-04-framework-completion/comet-state.yaml",
+  "paths": [
+    "docs/openspec/changes/archive/2026-12-04-framework-completion/.comet/archive-requirements.json",
+    "docs/openspec/changes/archive/2026-12-04-framework-completion/.comet/build-config.json",
+    "docs/openspec/changes/archive/2026-12-04-framework-completion/.comet/checks-build.json",
+    "docs/openspec/changes/archive/2026-12-04-framework-completion/.comet/checks-verify.json",
+    "docs/openspec/changes/archive/2026-12-04-framework-completion/.comet/handoff/brainstorm-summary.md",
+    "docs/openspec/changes/archive/2026-12-04-framework-completion/.openspec.yaml",
+    "docs/openspec/changes/archive/2026-12-04-framework-completion/design.md",
+    "docs/openspec/changes/archive/2026-12-04-framework-completion/proposal.md",
+    "docs/openspec/changes/archive/2026-12-04-framework-completion/specs/local-persistence/spec.md",
+    "docs/openspec/changes/archive/2026-12-04-framework-completion/tasks.md",
+    "docs/openspec/changes/archive/2026-12-04-framework-completion/walkthrough.md",
+    "docs/openspec/specs/local-persistence/spec.md",
+    "docs/superpowers/plans/2026-12-04-framework-completion-plan.md"
+  ],
+  "sourcePaths": [
+    "docs/openspec/changes/framework-completion/.comet/archive-requirements.json",
+    "docs/openspec/changes/framework-completion/.comet/build-config.json",
+    "docs/openspec/changes/framework-completion/.comet/checks-build.json",
+    "docs/openspec/changes/framework-completion/.comet/checks-verify.json",
+    "docs/openspec/changes/framework-completion/.comet/handoff/brainstorm-summary.md",
+    "docs/openspec/changes/framework-completion/.openspec.yaml",
+    "docs/openspec/changes/framework-completion/design.md",
+    "docs/openspec/changes/framework-completion/proposal.md",
+    "docs/openspec/changes/framework-completion/specs/local-persistence/spec.md",
+    "docs/openspec/changes/framework-completion/tasks.md",
+    "docs/openspec/changes/framework-completion/walkthrough.md"
+  ]
+}
