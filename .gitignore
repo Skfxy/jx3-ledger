@@ -1,0 +1,33 @@
+# 依赖
+node_modules/
+
+# 构建产物
+out/
+dist/
+release/
+*.tsbuildinfo
+
+# 日志
+logs/
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# 本地环境
+.env
+.env.*
+!.env.example
+
+# 编辑器 / 系统
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+
+# 本地数据（开发期调试用，绝不入库）
+*.db
+*.db-journal
+*.sqlite
+/tmp/
+/sources/

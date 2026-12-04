@@ -1,0 +1,42 @@
+appId: com.xnyf.jx3ledger
+productName: 剑网三副本账本
+copyright: Copyright © 2026 xnyf
+
+directories:
+  buildResources: build
+  output: release
+  # 应用数据目录名，实际数据在 %APPDATA%\jx3-ledger
+  app: .
+
+files:
+  - '!**/.vscode/*'
+  - '!src/*'
+  - '!doc/*'
+  - '!electron.vite.config.{js,ts,mjs,cjs}'
+  - '!{.eslintrc.cjs,.prettierrc.json,.editorconfig,README.md,AGENTS.md}'
+  - '!{.env,.env.*,.npmrc,pnpm-lock.yaml,package-lock.json}'
+  - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
+  - '!{release,dist,out/logs}'
+
+asar: true
+asarUnpack:
+  - resources/**
+
+win:
+  executableName: jx3-ledger
+  target:
+    - target: nsis
+      arch:
+        - x64
+  artifactName: ${productName}-${version}-${arch}-setup.${ext}
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  deleteAppDataOnUninstall: false
+  createDesktopShortcut: always
+  shortcutName: ${productName}
+
+npmRebuild: false
+buildDependenciesFromSource: false

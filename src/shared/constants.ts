@@ -1,0 +1,31 @@
+/**
+ * 全局常量。
+ * 只放"不会随运行状态变化"的值；运行期状态放 Pinia 或数据库。
+ */
+
+/** 应用标识，用于 %APPDATA% 目录名、单实例锁 */
+export const APP_ID = 'jx3-ledger'
+
+/** 记账人数门槛默认值；可在设置页修改 */
+export const DEFAULT_MIN_RAID_SIZE = 10
+
+/** 游戏进程名，用于判断游戏是否运行 */
+export const GAME_PROCESS_NAME = 'JX3.exe'
+
+/** 茗伊插件数据根目录名 */
+export const MY_DATA_DIR_NAME = 'MY#DATA'
+
+/** 金团记录子目录（角色目录下） */
+export const GKP_SUBDIR = 'userdata/gkp'
+
+/** 茗伊"进行中"记录文件名 */
+export const GKP_CURRENT_FILE = 'current.gkp.jx3dat'
+
+/** 归档文件名后缀 */
+export const GKP_ARCHIVE_SUFFIX = '.gkp.jx3dat'
+
+/** 主窗口默认尺寸 */
+export const WINDOW_DEFAULT = { width: 1280, height: 820, minWidth: 1080, minHeight: 700 } as const
+
+/** 左侧导航宽度 */
+export const SIDEBAR_WIDTH = 208
