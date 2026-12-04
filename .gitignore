@@ -31,3 +31,13 @@ Thumbs.db
 *.sqlite
 /tmp/
 /sources/
+
+# harness:ignore:start
+/.harness/**
+/.codegraph/
+/.opencode/**
+/AGENTS.md
+/RTK.md
+/codegraph.json
+/opencode.json
+# harness:ignore:end
