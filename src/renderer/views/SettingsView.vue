@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import dayjs from 'dayjs'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useAppStore } from '@renderer/stores/app'
 import PageShell from '@renderer/components/PageShell.vue'
 import GameDirDialog from '@renderer/components/GameDirDialog.vue'
 import { GAME_DIR_ERROR_TEXT } from '@renderer/utils/game-dir-messages'
-import type { DatabaseStatus, EnvReportResult, GameDir } from '@shared/types'
+import type { DatabaseStatus, EnvReportResult, ErrorLogInfo, GameDir } from '@shared/types'
 
 type ReportOk = Extract<EnvReportResult, { ok: true }>
 
@@ -58,6 +59,40 @@ async function copyReport(): Promise<void> {
   } catch {
     ElMessage.error('复制失败，请打开文件后手动复制')
   }
+}
+
+/** 错误日志：只读目录信息，路径要能一眼复制走 */
+const logInfo = ref<ErrorLogInfo | null>(null)
+
+async function loadLogInfo(): Promise<void> {
+  try {
+    logInfo.value = await window.electronAPI.log.getInfo()
+  } catch (error) {
+    console.error('[log] 读取日志信息失败', error)
+  }
+}
+
+async function openLogFolder(): Promise<void> {
+  const dir = logInfo.value?.dir
+  if (!dir) return
+  const result = await window.electronAPI.app.openPath(dir)
+  if (!result.ok) ElMessage.error(`打开目录失败：${result.error ?? '未知原因'}`)
+}
+
+async function copyLogDir(): Promise<void> {
+  const dir = logInfo.value?.dir
+  if (!dir) return
+  try {
+    await navigator.clipboard.writeText(dir)
+    ElMessage.success('日志目录已复制')
+  } catch {
+    ElMessage.error('复制失败')
+  }
+}
+
+function logSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  return `${(bytes / 1024).toFixed(1)} KB`
 }
 
 function openDialog(): void {
@@ -135,6 +170,10 @@ const databaseError = computed(() =>
 function goSetup(): void {
   void router.push({ name: 'setup' })
 }
+
+onMounted(() => {
+  void loadLogInfo()
+})
 </script>
 
 <template>
@@ -261,6 +300,36 @@ function goSetup(): void {
     </section>
 
     <section class="block">
+      <div class="block-head">
+        <h3 class="block-title">错误日志</h3>
+        <div class="dir-actions">
+          <el-button size="small" @click="loadLogInfo">刷新</el-button>
+          <el-button size="small" :disabled="!logInfo?.dir" @click="openLogFolder">打开文件夹</el-button>
+          <el-button size="small" :disabled="!logInfo?.dir" @click="copyLogDir">复制路径</el-button>
+        </div>
+      </div>
+
+      <p class="note">
+        任何一步失败（配置写不进去、监听中断、报告生成失败、界面异常）都会把现场写进日志。
+        遇到问题把目录里的文件发我，比描述现象有用得多。按天一个文件，保留 14 天。
+      </p>
+
+      <el-descriptions :column="1" border size="small" class="dir-info">
+        <el-descriptions-item label="目录">
+          <span class="selectable">{{ logInfo?.dir ?? '日志未初始化' }}</span>
+        </el-descriptions-item>
+      </el-descriptions>
+
+      <div v-if="logInfo?.files.length" class="log-list">
+        <div v-for="file in logInfo.files" :key="file.path" class="log-row">
+          <span class="selectable">{{ file.name }}</span>
+          <span class="note">{{ logSize(file.size) }} · {{ dayjs(file.mtimeMs).format('MM-DD HH:mm') }}</span>
+        </div>
+      </div>
+      <p v-else class="note">暂时没有错误日志——这是好事。</p>
+    </section>
+
+    <section class="block">
       <h3 class="block-title">运行环境</h3>
       <el-descriptions :column="1" border size="small" class="info">
         <el-descriptions-item v-for="row in infoRows" :key="row.label" :label="row.label">
@@ -337,8 +406,26 @@ function goSetup(): void {
   line-height: 1.6;
 }
 
-.report-text {
-  max-height: 420px;
+.log-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 760px;
+}
+
+.log-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 10px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 6px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.report-text {  max-height: 420px;
   overflow: auto;
   margin: 0;
   padding: 12px;

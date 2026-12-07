@@ -26,6 +26,11 @@ export const IPC = {
   /** 报告：生成环境检测报告（只读游戏目录，写到应用自己的 reports 目录） */
   REPORT_GENERATE: 'report:generate',
 
+  /** 日志：渲染层上报错误到主进程落盘 */
+  LOG_REPORT: 'log:report',
+  /** 日志：取日志目录与最近文件 */
+  LOG_GET_INFO: 'log:get-info',
+
   /** 窗口：最小化 */
   WINDOW_MINIMIZE: 'window:minimize',
   /** 窗口：最大化 / 还原切换 */

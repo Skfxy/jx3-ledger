@@ -7,12 +7,23 @@ import { closeDatabase, initDatabase } from '@main/database/runtime'
 import { readConfig, summarize } from '@main/services/app-config'
 import { collector } from '@main/services/collector'
 import { locateMyData } from '@main/services/game-dir'
+import { initLogger, logError } from '@main/services/logger'
 
 // userData 目录必须显式钉死：dev 模式下 app.getName() 是 "Electron"，
 // 打包后才是产品名，不钉就会出现「同一个用户两套账本库」。
 // 必须在 requestSingleInstanceLock 之前设置，单实例锁也依赖这个目录。
 app.setName('jx3-ledger')
 app.setPath('userData', join(app.getPath('appData'), 'jx3-ledger'))
+
+// 日志目录要第一时间就绪：后面任何一步炸了，都得有地方落盘
+initLogger(app.getPath('userData'))
+
+process.on('uncaughtException', (error) => {
+  logError('main-uncaught', error)
+})
+process.on('unhandledRejection', (reason) => {
+  logError('main-unhandled-rejection', reason)
+})
 
 // 单实例：第二个实例启动时唤起已有窗口，而不是再开一个
 const gotLock = app.requestSingleInstanceLock()

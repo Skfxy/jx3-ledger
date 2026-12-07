@@ -228,6 +228,29 @@ export type EnvReportResult =
   | { ok: true; path: string; text: string; summary: string; durationMs: number }
   | { ok: false; error: string }
 
+/** 渲染层上报一条错误给主进程落盘 */
+export interface ErrorReportInput {
+  /** 出错位置，如 'vue' / 'window' / 'promise' / 'settings:save' */
+  scope: string
+  message: string
+  stack?: string
+  extra?: Record<string, unknown>
+}
+
+/** 一个错误日志文件 */
+export interface ErrorLogFile {
+  name: string
+  path: string
+  size: number
+  mtimeMs: number
+}
+
+/** 日志目录与最近文件，设置页用 */
+export interface ErrorLogInfo {
+  dir: string | null
+  files: ErrorLogFile[]
+}
+
 /** 应用信息，供设置页与关于页展示 */
 export interface AppInfo {
   name: string

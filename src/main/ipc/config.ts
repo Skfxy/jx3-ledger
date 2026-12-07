@@ -5,6 +5,7 @@ import type { ConfigSummary, GameDirInspection, SaveGameDirResult } from '@share
 import { clearGameDir, readConfig, setGameDir, summarize } from '@main/services/app-config'
 import { inspectGameDir, isGameDirAlive } from '@main/services/game-dir'
 import { collector } from '@main/services/collector'
+import { logError } from '@main/services/logger'
 import { initDatabase } from '@main/database/runtime'
 import { getMainWindow } from '@main/window'
 
@@ -99,7 +100,13 @@ export function registerConfigIpc(): void {
       // 五项全过才算"已配置"，任一软性项没过就是"待诊断"
       valid: inspection.checks.every((check) => check.passed)
     })
-    if (!saved.ok) return saved
+    if (!saved.ok) {
+      // 校验不通过是用户选错目录，属于正常流程；写配置失败才是真的异常
+      if (saved.error === 'WRITE_FAILED') {
+        logError('config-save', new Error('写入配置失败'), { root })
+      }
+      return saved
+    }
 
     // 配好目录立刻把库升级成可写，不然用户得重启一次才能开始记账
     initDatabase(true)

@@ -1,11 +1,71 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
+import dayjs from 'dayjs'
 import PageShell from '@renderer/components/PageShell.vue'
 import { useAppStore } from '@renderer/stores/app'
+import { MOCK_ROWS } from '@renderer/mocks/ledger-mock'
+import type { LedgerRow } from '@renderer/mocks/ledger-mock'
+import { schoolStyle } from '@renderer/utils/school-style'
 
 const appStore = useAppStore()
 
-/** 空态文案要能区分"没配目录""目录失效""配好了但还没打过本" */
+/** 示例数据开关：M2 接上真实数据后连同 mocks 目录一起删掉 */
+const showMock = ref(true)
+const keyword = ref('')
+const characterFilter = ref('')
+const statusFilter = ref<'' | LedgerRow['status']>('')
+
+const characters = computed(() => Array.from(new Set(MOCK_ROWS.map((row) => row.character))))
+
+const rows = computed(() =>
+  MOCK_ROWS.filter((row) => {
+    if (characterFilter.value && row.character !== characterFilter.value) return false
+    if (statusFilter.value && row.status !== statusFilter.value) return false
+    if (keyword.value) {
+      const text = `${row.character}${row.dungeon}${row.difficulty}${row.server}`
+      if (!text.includes(keyword.value.trim())) return false
+    }
+    return true
+  })
+)
+
+const totals = computed(() =>
+  rows.value.reduce(
+    (acc, row) => ({
+      count: acc.count + 1,
+      income: acc.income + row.income,
+      expense: acc.expense + row.expense,
+      net: acc.net + row.net
+    }),
+    { count: 0, income: 0, expense: 0, net: 0 }
+  )
+)
+
+/** 万以上折成"万"，否则按千分位；金团金额动辄上万，直接铺满数字反而不好读 */
+function gold(value: number): string {
+  if (Math.abs(value) >= 10000) {
+    const wan = value / 10000
+    return `${wan.toFixed(wan % 1 === 0 ? 0 : 1)} 万`
+  }
+  return value.toLocaleString('zh-CN')
+}
+
+function signed(value: number): string {
+  if (value > 0) return `+${gold(value)}`
+  return gold(value)
+}
+
+const STATUS_TEXT: Record<LedgerRow['status'], { label: string; type: 'success' | 'info' | 'danger' }> = {
+  confirmed: { label: '已确认', type: 'success' },
+  draft: { label: '草稿', type: 'info' },
+  excluded: { label: '已排除', type: 'danger' }
+}
+
+/** el-table 的插槽作用域是 any，这里收口一次，模板里就不用再断言 */
+function statusOf(status: LedgerRow['status']): { label: string; type: 'success' | 'info' | 'danger' } {
+  return STATUS_TEXT[status]
+}
+
 const emptyText = computed(() => {
   if (!appStore.configured) return '未配置游戏目录，暂时不会记录任何场次'
   if (appStore.config?.missing) return '游戏目录已失效，重选目录后才会继续记账（历史记录不受影响）'
@@ -19,6 +79,272 @@ const emptyText = computed(() => {
     description="每场副本一条记录：角色、心法、副本、收入、花费、净额、日期。支持筛选、手动修正与手动追加。"
     requirement="FR-03-2 / FR-03-3 / FR-03-4 / FR-04"
   >
-    <el-empty :description="emptyText" :image-size="96" />
+    <div v-if="showMock" class="ledger">
+      <div class="toolbar">
+        <el-input
+          v-model="keyword"
+          class="search"
+          size="small"
+          placeholder="搜角色 / 副本 / 区服"
+          clearable
+        >
+          <template #prefix>
+            <el-icon><Search /></el-icon>
+          </template>
+        </el-input>
+
+        <el-select v-model="characterFilter" class="filter" size="small" placeholder="全部角色" clearable>
+          <el-option v-for="name in characters" :key="name" :label="name" :value="name" />
+        </el-select>
+
+        <el-select v-model="statusFilter" class="filter" size="small" placeholder="全部状态" clearable>
+          <el-option label="已确认" value="confirmed" />
+          <el-option label="草稿" value="draft" />
+          <el-option label="已排除" value="excluded" />
+        </el-select>
+
+        <div class="spacer" />
+
+        <el-tag size="small" type="warning" effect="plain">示例数据</el-tag>
+        <el-button size="small" link type="info" @click="showMock = false">看空态</el-button>
+      </div>
+
+      <div class="stats">
+        <div class="stat">
+          <span class="stat-label">场次</span>
+          <span class="stat-value">{{ totals.count }}</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">总收入</span>
+          <span class="stat-value income">{{ gold(totals.income) }}</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">总支出</span>
+          <span class="stat-value expense">{{ gold(totals.expense) }}</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">总净额</span>
+          <span class="stat-value" :class="totals.net >= 0 ? 'income' : 'expense'">
+            {{ signed(totals.net) }}
+          </span>
+        </div>
+      </div>
+
+      <el-table :data="rows" row-key="id" stripe size="small" class="table">
+        <el-table-column label="时间" width="104">
+          <template #default="{ row }">
+            <span class="mono">{{ dayjs(row.startedAt).format('MM-DD HH:mm') }}</span>
+          </template>
+        </el-table-column>
+
+        <el-table-column label="角色" min-width="168">
+          <template #default="{ row }">
+            <div class="character">
+              <span class="school-dot" :style="{ backgroundColor: schoolStyle(row.school).color }">
+                {{ schoolStyle(row.school).short }}
+              </span>
+              <div class="character-text">
+                <span class="character-name">{{ row.character }}</span>
+                <span class="character-sub">{{ row.server }} · {{ row.school }}</span>
+              </div>
+            </div>
+          </template>
+        </el-table-column>
+
+        <el-table-column label="副本" min-width="150">
+          <template #default="{ row }">
+            <div class="dungeon">
+              <span>{{ row.dungeon }}</span>
+              <el-tag v-if="row.difficulty !== '—'" size="small" effect="plain" class="difficulty">
+                {{ row.difficulty }}
+              </el-tag>
+            </div>
+          </template>
+        </el-table-column>
+
+        <el-table-column label="人数" width="72" align="center">
+          <template #default="{ row }">
+            <span class="mono dim">{{ row.playerCount }}</span>
+          </template>
+        </el-table-column>
+
+        <el-table-column label="收入" width="104" align="right">
+          <template #default="{ row }">
+            <span class="mono">{{ gold(row.income) }}</span>
+          </template>
+        </el-table-column>
+
+        <el-table-column label="支出" width="104" align="right">
+          <template #default="{ row }">
+            <span class="mono dim">{{ gold(row.expense) }}</span>
+          </template>
+        </el-table-column>
+
+        <el-table-column label="净额" width="112" align="right">
+          <template #default="{ row }">
+            <span class="mono net" :class="row.net > 0 ? 'income' : row.net < 0 ? 'expense' : 'dim'">
+              {{ signed(row.net) }}
+            </span>
+          </template>
+        </el-table-column>
+
+        <el-table-column label="状态" width="92" align="center">
+          <template #default="{ row }">
+            <el-tag size="small" :type="statusOf(row.status).type" effect="plain">
+              {{ statusOf(row.status).label }}
+            </el-tag>
+          </template>
+        </el-table-column>
+
+        <el-table-column label="来源" width="82" align="center">
+          <template #default="{ row }">
+            <span class="source">{{ row.source === 'auto' ? '自动' : '手动' }}</span>
+          </template>
+        </el-table-column>
+
+        <el-table-column label="" width="76" align="center">
+          <template #default>
+            <el-tooltip content="查看详情" placement="top">
+              <el-button link size="small"><el-icon><View /></el-icon></el-button>
+            </el-tooltip>
+            <el-tooltip content="更多" placement="top">
+              <el-button link size="small"><el-icon><MoreFilled /></el-icon></el-button>
+            </el-tooltip>
+          </template>
+        </el-table-column>
+      </el-table>
+    </div>
+
+    <template v-else>
+      <el-empty :description="emptyText" :image-size="96">
+        <el-button size="small" @click="showMock = true">看示例数据</el-button>
+      </el-empty>
+    </template>
   </PageShell>
 </template>
+
+<style scoped>
+.ledger {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.search {
+  width: 220px;
+}
+
+.filter {
+  width: 128px;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.stats {
+  display: flex;
+  gap: 24px;
+  padding: 10px 14px;
+  border-radius: 6px;
+  background: var(--el-fill-color-lighter);
+}
+
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.stat-label {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
+.stat-value {
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.table {
+  flex: 1;
+  min-height: 0;
+}
+
+.mono {
+  font-variant-numeric: tabular-nums;
+}
+
+.character {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.school-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  font-size: 11px;
+  font-weight: 600;
+  color: #fff;
+  flex: none;
+}
+
+.character-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+
+.character-name {
+  font-size: 13px;
+}
+
+.character-sub {
+  font-size: 11px;
+  color: var(--el-text-color-secondary);
+}
+
+.dungeon {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.difficulty {
+  transform: scale(0.9);
+}
+
+.income {
+  color: var(--el-color-success);
+}
+
+.expense {
+  color: var(--el-color-danger);
+}
+
+.dim {
+  color: var(--el-text-color-secondary);
+}
+
+.source {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
+.net {
+  font-weight: 600;
+}
+</style>

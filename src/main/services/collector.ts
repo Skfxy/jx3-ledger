@@ -2,6 +2,7 @@ import { join } from 'node:path'
 import type { CollectorState } from '@shared/types'
 import { GkpWatcher } from '@main/services/gkp-watcher'
 import type { Skip, Snapshot } from '@main/services/gkp-watcher'
+import { logError } from '@main/services/logger'
 
 /**
  * 采集层运行时（E01-S5）。
@@ -31,7 +32,11 @@ class CollectorRuntime {
       onSkip: (skip: Skip) => {
         console.warn(`[collector] 跳过 ${skip.sourcePath}（${skip.reason}，第 ${skip.attempts} 次）`)
       },
-      onError: (message) => console.error(`[collector] ${message}`)
+      onError: (message) => {
+        console.error(`[collector] ${message}`)
+        // 监听断了属于"用户会看到没反应"的那类问题，必须落盘
+        logError('collector', new Error(message))
+      }
     })
 
     this.watcher.start(dataDir)

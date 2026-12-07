@@ -4,6 +4,8 @@ import type {
   AppInfo,
   ConfigSummary,
   EnvReportResult,
+  ErrorLogInfo,
+  ErrorReportInput,
   GameDirInspection,
   SaveGameDirResult
 } from '@shared/types'
@@ -37,6 +39,13 @@ const api = {
   report: {
     /** 生成环境检测报告；只读游戏目录，报告落在应用数据目录 */
     generate: (): Promise<EnvReportResult> => ipcRenderer.invoke(IPC.REPORT_GENERATE)
+  },
+  log: {
+    /** 把一条错误交给主进程落盘，返回日志文件路径 */
+    report: (input: ErrorReportInput): Promise<{ ok: boolean; path: string | null }> =>
+      ipcRenderer.invoke(IPC.LOG_REPORT, input),
+    /** 日志目录与最近几个日志文件 */
+    getInfo: (): Promise<ErrorLogInfo> => ipcRenderer.invoke(IPC.LOG_GET_INFO)
   },
   window: {
     minimize: (): void => ipcRenderer.send(IPC.WINDOW_MINIMIZE),

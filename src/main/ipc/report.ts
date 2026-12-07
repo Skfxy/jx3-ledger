@@ -4,6 +4,7 @@ import type { EnvReportResult } from '@shared/types'
 import { readConfig } from '@main/services/app-config'
 import { buildEnvReport, saveEnvReport } from '@main/services/env-report'
 import { locateMyData } from '@main/services/game-dir'
+import { logError } from '@main/services/logger'
 
 /**
  * 环境检测报告 IPC（E01-S4）。
@@ -18,9 +19,10 @@ export function registerReportIpc(): void {
     const dir = config.gameDir
     if (!dir) return { ok: false, error: '还没配置游戏目录，先配一个再来导出报告' }
 
+    // 不信配置里缓存的 dataDir：用户可能挪过插件，重新定位一次成本很低
+    let dataDir: string | null = null
     try {
-      // 不信配置里缓存的 dataDir：用户可能挪过插件，重新定位一次成本很低
-      const dataDir = locateMyData(dir.root)
+      dataDir = locateMyData(dir.root)
       const now = new Date()
       const report = await buildEnvReport({
         root: dir.root,
@@ -38,7 +40,11 @@ export function registerReportIpc(): void {
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
-      return { ok: false, error: `生成报告失败：${message}` }
+      const logPath = logError('report', error, { root: dir.root, dataDir: dataDir ?? null })
+      return {
+        ok: false,
+        error: `生成报告失败：${message}${logPath ? `\n错误日志：${logPath}` : ''}`
+      }
     }
   })
 }
