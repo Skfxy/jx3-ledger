@@ -3,8 +3,10 @@ import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import PageShell from '@renderer/components/PageShell.vue'
+import DirChecks from '@renderer/components/DirChecks.vue'
 import { useAppStore } from '@renderer/stores/app'
-import type { GameDirInspection, SaveGameDirError } from '@shared/types'
+import { GAME_DIR_ERROR_TEXT } from '@renderer/utils/game-dir-messages'
+import type { GameDirInspection } from '@shared/types'
 
 const appStore = useAppStore()
 const router = useRouter()
@@ -17,13 +19,7 @@ const inspection = ref<GameDirInspection | null>(null)
 const picking = ref(false)
 const saving = ref(false)
 
-const ERROR_TEXT: Record<SaveGameDirError, string> = {
-  INVALID_ARGUMENT: '目录不能为空',
-  NOT_ABSOLUTE_PATH: '请选择完整的绝对路径',
-  DUPLICATE_ROOT: '这个目录已经配过了',
-  VALIDATION_FAILED: '目录没通过检查，请按上面的提示重选',
-  WRITE_FAILED: '配置写入失败，请检查数据目录权限'
-}
+const ERROR_TEXT = GAME_DIR_ERROR_TEXT
 
 /** 硬性项全过、只有软性项没过：允许保存，但按钮要说清后果 */
 const softOnly = computed(
@@ -116,20 +112,7 @@ async function cancel(): Promise<void> {
 
       <div v-if="inspection" class="result">
         <el-alert :type="alertType" :closable="false" show-icon :title="inspection.message" />
-
-        <ul class="checks">
-          <li
-            v-for="check in inspection.checks"
-            :key="check.id"
-            :class="['check', check.passed ? 'ok' : check.level === 'hard' ? 'bad' : 'warn']"
-          >
-            <el-icon class="check-icon">
-              <component :is="check.passed ? 'CircleCheck' : 'Warning'" />
-            </el-icon>
-            <span class="check-label">{{ check.label }}</span>
-            <span v-if="!check.passed" class="check-msg">{{ check.message }}</span>
-          </li>
-        </ul>
+        <DirChecks :checks="inspection.checks" />
       </div>
 
       <div class="field">
@@ -143,7 +126,7 @@ async function cancel(): Promise<void> {
       </div>
 
       <div class="actions">
-        <el-button text @click="cancel">暂不配置</el-button>
+        <el-button text @click="cancel">{{ appStore.configured ? '返回账本' : '暂不配置' }}</el-button>
         <el-button
           type="primary"
           :loading="saving"
@@ -229,48 +212,6 @@ async function cancel(): Promise<void> {
   display: flex;
   flex-direction: column;
   gap: 8px;
-}
-
-.checks {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.check {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  font-size: 12px;
-  line-height: 1.6;
-}
-
-.check-icon {
-  flex-shrink: 0;
-  transform: translateY(2px);
-}
-
-.check-label {
-  color: var(--el-text-color-regular);
-}
-
-.check-msg {
-  color: var(--el-text-color-secondary);
-}
-
-.check.ok .check-icon {
-  color: var(--el-color-success);
-}
-
-.check.warn .check-icon {
-  color: var(--el-color-warning);
-}
-
-.check.bad .check-icon {
-  color: var(--el-color-danger);
 }
 
 .actions {

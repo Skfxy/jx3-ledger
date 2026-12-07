@@ -61,7 +61,8 @@ const router = createRouter({
 /**
  * 首次启动拦截（FR-00）：
  * - 没配过目录 → 一律先落向导；用户在本会话里点过"暂不配置"才放行进主界面
- * - 已配过目录还想进向导 → 回账本，避免用户配完再被领回空向导
+ * - 已配过目录也可以再进向导（设置页的"添加目录"要能走过去），
+ *   但不能把用户"弹"进去——只有未配置时才是强制
  * 配置摘要在 store 里缓存一次，后续导航不再走 IPC。
  */
 router.beforeEach(async (to) => {
@@ -70,9 +71,6 @@ router.beforeEach(async (to) => {
 
   if (!appStore.configured && to.name !== 'setup' && !appStore.wizardCancelled) {
     return { name: 'setup' }
-  }
-  if (appStore.configured && to.name === 'setup') {
-    return { name: 'ledger' }
   }
   return true
 })

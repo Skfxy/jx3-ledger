@@ -20,6 +20,10 @@ export const IPC = {
   CONFIG_INSPECT_DIR: 'config:inspect-dir',
   /** 配置：保存一个游戏目录 */
   CONFIG_SAVE_GAME_DIR: 'config:save-game-dir',
+  /** 配置：修改已存在的游戏目录（换路径或改名） */
+  CONFIG_UPDATE_GAME_DIR: 'config:update-game-dir',
+  /** 配置：删除一个游戏目录 */
+  CONFIG_REMOVE_GAME_DIR: 'config:remove-game-dir',
 
   /** 窗口：最小化 */
   WINDOW_MINIMIZE: 'window:minimize',

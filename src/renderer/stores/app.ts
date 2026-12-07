@@ -72,6 +72,30 @@ export const useAppStore = defineStore('app', () => {
     return result
   }
 
+  /** 改一个已有目录（换路径或改名） */
+  async function updateGameDir(input: {
+    id: string
+    root?: string
+    label?: string
+  }): Promise<SaveGameDirResult> {
+    const result = await window.electronAPI.config.updateGameDir(input)
+    if (result.ok) {
+      config.value = result.summary
+      await loadAppInfo()
+    }
+    return result
+  }
+
+  /** 删一个目录；删光了采集状态会回到"未配置" */
+  async function removeGameDir(id: string): Promise<SaveGameDirResult> {
+    const result = await window.electronAPI.config.removeGameDir(id)
+    if (result.ok) {
+      config.value = result.summary
+      await loadAppInfo()
+    }
+    return result
+  }
+
   function cancelWizard(): void {
     wizardCancelled.value = true
   }
@@ -89,6 +113,8 @@ export const useAppStore = defineStore('app', () => {
     pickGameDir,
     inspectGameDir,
     saveGameDir,
+    updateGameDir,
+    removeGameDir,
     cancelWizard
   }
 })

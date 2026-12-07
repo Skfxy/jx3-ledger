@@ -10,7 +10,9 @@ import {
   normalizeConfig,
   readConfig,
   readConfigSummary,
+  removeGameDir,
   summarize,
+  updateGameDir,
   writeConfig
 } from '@main/services/app-config'
 
@@ -136,5 +138,97 @@ describe('config.json 写入', () => {
     expect(saved.ok).toBe(true)
     expect(readFileSync(`${file}.bak`, 'utf-8')).toBe('{ 坏掉了')
     expect(readConfig(dir).gameDirs).toHaveLength(1)
+  })
+})
+
+describe('config.json 修改与删除', () => {
+  function seed(dir: string, label = '正式服', dataDir = 'D:\\游戏\\剑网3\\MY#DATA'): string {
+    const saved = addGameDir(dir, { root: 'D:\\游戏\\剑网3', label, dataDir, valid: true })
+    return saved.ok ? saved.config.gameDirs[0].id : ''
+  }
+
+  it('只改标签时保留路径、定位与校验结论', () => {
+    const dir = makeTempDir()
+    const id = seed(dir)
+
+    const updated = updateGameDir(dir, id, { label: '怀旧服' })
+
+    expect(updated.ok).toBe(true)
+    const saved = readConfig(dir).gameDirs[0]
+    expect(saved.label).toBe('怀旧服')
+    expect(saved.root).toBe('D:\\游戏\\剑网3')
+    expect(saved.dataDir).toBe('D:\\游戏\\剑网3\\MY#DATA')
+    expect(saved.valid).toBe(true)
+  })
+
+  it('换路径时带上新结论就落新结论', () => {
+    const dir = makeTempDir()
+    const id = seed(dir)
+
+    updateGameDir(dir, id, { root: 'D:\\怀旧服\\剑网3', dataDir: 'D:\\怀旧服\\剑网3\\MY#DATA', valid: false })
+
+    const saved = readConfig(dir).gameDirs[0]
+    expect(saved.root).toBe('D:\\怀旧服\\剑网3')
+    expect(saved.dataDir).toBe('D:\\怀旧服\\剑网3\\MY#DATA')
+    expect(saved.valid).toBe(false)
+  })
+
+  it('换路径但没带结论时，旧定位作废并降级为待诊断', () => {
+    const dir = makeTempDir()
+    const id = seed(dir)
+
+    updateGameDir(dir, id, { root: 'D:\\另一个\\剑网3' })
+
+    const saved = readConfig(dir).gameDirs[0]
+    expect(saved.root).toBe('D:\\另一个\\剑网3')
+    expect(saved.dataDir).toBeUndefined()
+    expect(saved.valid).toBe(false)
+  })
+
+  it('改成另一个已存在的目录被拒绝，配置不变', () => {
+    const dir = makeTempDir()
+    const firstId = seed(dir)
+    addGameDir(dir, { root: 'D:\\怀旧服\\剑网3' })
+
+    const result = updateGameDir(dir, firstId, { root: 'D:\\怀旧服\\剑网3' })
+
+    expect(result).toEqual({ ok: false, error: 'DUPLICATE_ROOT' })
+    expect(readConfig(dir).gameDirs).toHaveLength(2)
+    expect(readConfig(dir).gameDirs[0].root).toBe('D:\\游戏\\剑网3')
+  })
+
+  it('改不存在的目录返回 NOT_FOUND', () => {
+    const dir = makeTempDir()
+    seed(dir)
+
+    expect(updateGameDir(dir, 'no-such-id', { label: 'x' })).toEqual({
+      ok: false,
+      error: 'NOT_FOUND'
+    })
+  })
+
+  it('删除只摘掉一条，删光后回到未配置', () => {
+    const dir = makeTempDir()
+    const id = seed(dir)
+    addGameDir(dir, { root: 'D:\\怀旧服\\剑网3' })
+
+    const removed = removeGameDir(dir, id)
+
+    expect(removed.ok).toBe(true)
+    expect(readConfig(dir).gameDirs).toHaveLength(1)
+    expect(readConfigSummary(dir).configured).toBe(true)
+
+    const lastId = readConfig(dir).gameDirs[0].id
+    removeGameDir(dir, lastId)
+
+    expect(readConfig(dir).gameDirs).toHaveLength(0)
+    expect(readConfigSummary(dir).configured).toBe(false)
+    expect(readConfigSummary(dir).collectorState).toBe('unconfigured')
+  })
+
+  it('删不存在的目录返回 NOT_FOUND', () => {
+    const dir = makeTempDir()
+
+    expect(removeGameDir(dir, 'no-such-id')).toEqual({ ok: false, error: 'NOT_FOUND' })
   })
 })

@@ -165,6 +165,7 @@ export type SaveGameDirError =
   | 'NOT_ABSOLUTE_PATH'
   | 'DUPLICATE_ROOT'
   | 'VALIDATION_FAILED'
+  | 'NOT_FOUND'
   | 'WRITE_FAILED'
 
 /** 校验项级别：硬性失败不许保存，软性失败只标"待诊断" */

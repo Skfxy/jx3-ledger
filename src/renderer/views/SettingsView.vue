@@ -1,12 +1,49 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { useAppStore } from '@renderer/stores/app'
 import PageShell from '@renderer/components/PageShell.vue'
-import type { DatabaseStatus } from '@shared/types'
+import GameDirDialog from '@renderer/components/GameDirDialog.vue'
+import { GAME_DIR_ERROR_TEXT } from '@renderer/utils/game-dir-messages'
+import type { DatabaseStatus, GameDir } from '@shared/types'
 
 const appStore = useAppStore()
 const router = useRouter()
+
+/** 添加/修改弹窗：editing 为 null 表示"添加" */
+const dialogVisible = ref(false)
+const editing = ref<GameDir | null>(null)
+
+function openCreate(): void {
+  editing.value = null
+  dialogVisible.value = true
+}
+
+function openEdit(dir: GameDir): void {
+  editing.value = dir
+  dialogVisible.value = true
+}
+
+/** 删除只动配置，历史账本一行不碰，所以文案要把这点说清楚 */
+async function removeDir(dir: GameDir): Promise<void> {
+  try {
+    await ElMessageBox.confirm(
+      `删除后「${dir.label}」不再被监听，历史账本不受影响。`,
+      '删除游戏目录',
+      { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+
+  const result = await appStore.removeGameDir(dir.id)
+  if (result.ok) {
+    ElMessage.success('已删除')
+  } else {
+    ElMessage.error(GAME_DIR_ERROR_TEXT[result.error])
+  }
+}
 
 /** 数据库状态的人话版本：未配置时"未创建"不是错误，别红着脸吓人 */
 function describeDatabase(status: DatabaseStatus): string {
@@ -54,7 +91,10 @@ function goSetup(): void {
     requirement="FR-00 / FR-08"
   >
     <section class="block">
-      <h3 class="block-title">游戏目录</h3>
+      <div class="block-head">
+        <h3 class="block-title">游戏目录</h3>
+        <el-button size="small" type="primary" plain @click="openCreate">添加目录</el-button>
+      </div>
 
       <el-alert
         v-if="!appStore.configured"
@@ -91,6 +131,12 @@ function goSetup(): void {
             </el-tag>
           </template>
         </el-table-column>
+        <el-table-column label="操作" width="130">
+          <template #default="{ row }">
+            <el-button link type="primary" @click="openEdit(row as GameDir)">修改</el-button>
+            <el-button link type="danger" @click="removeDir(row as GameDir)">删除</el-button>
+          </template>
+        </el-table-column>
       </el-table>
 
       <p class="note">
@@ -117,6 +163,8 @@ function goSetup(): void {
         :description="databaseError"
       />
     </section>
+
+    <GameDirDialog v-model="dialogVisible" :dir="editing" />
   </PageShell>
 </template>
 
@@ -127,6 +175,13 @@ function goSetup(): void {
   gap: 10px;
   max-width: 760px;
   margin-bottom: 24px;
+}
+
+.block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 .block-title {

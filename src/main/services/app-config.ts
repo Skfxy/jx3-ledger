@@ -136,7 +136,7 @@ export function writeConfig(baseDir: string, config: AppConfig): void {
   renameSync(temp, file)
 }
 
-export type AddGameDirResult =
+export type GameDirWriteResult =
   | { ok: true; config: AppConfig }
   | { ok: false; error: SaveGameDirError }
 
@@ -148,7 +148,7 @@ export type AddGameDirResult =
 export function addGameDir(
   baseDir: string,
   input: { root: string; label?: string; dataDir?: string; valid?: boolean }
-): AddGameDirResult {
+): GameDirWriteResult {
   const root = input.root.trim()
   if (root.length === 0) return { ok: false, error: 'INVALID_ARGUMENT' }
   if (!isAbsolute(root)) return { ok: false, error: 'NOT_ABSOLUTE_PATH' }
@@ -187,6 +187,70 @@ export function addGameDir(
 
 export function isConfigured(config: AppConfig): boolean {
   return config.gameDirs.length > 0
+}
+
+/**
+ * 改一个已存在的目录：可只改标签，也可换路径。
+ * 换路径时必须由调用方带上新的 dataDir / valid（检查器算出来的），本模块不猜。
+ */
+export function updateGameDir(
+  baseDir: string,
+  id: string,
+  patch: { root?: string; label?: string; dataDir?: string; valid?: boolean }
+): GameDirWriteResult {
+  const config = readConfig(baseDir)
+  const index = config.gameDirs.findIndex((dir) => dir.id === id)
+  if (index === -1) return { ok: false, error: 'NOT_FOUND' }
+
+  const current = config.gameDirs[index]
+  const root = patch.root === undefined ? current.root : patch.root.trim()
+  if (root.length === 0) return { ok: false, error: 'INVALID_ARGUMENT' }
+  if (!isAbsolute(root)) return { ok: false, error: 'NOT_ABSOLUTE_PATH' }
+
+  const key = dedupeKey(root)
+  const duplicated = config.gameDirs.some((dir) => dir.id !== id && dedupeKey(dir.root) === key)
+  if (duplicated) return { ok: false, error: 'DUPLICATE_ROOT' }
+
+  const rootChanged = key !== dedupeKey(current.root)
+  const label = patch.label?.trim() ?? current.label
+
+  const updated: GameDir = {
+    ...current,
+    root,
+    label: label.length > 0 ? label : current.label,
+    // 换了路径，旧的定位与结论就作废，等调用方带回新的
+    dataDir: patch.dataDir ?? (rootChanged ? undefined : current.dataDir),
+    valid: patch.valid ?? (rootChanged ? false : current.valid),
+    checkedAt: rootChanged ? new Date().toISOString() : current.checkedAt
+  }
+
+  const dirs = [...config.gameDirs]
+  dirs[index] = updated
+  const next: AppConfig = { version: CONFIG_VERSION, gameDirs: dirs }
+
+  try {
+    writeConfig(baseDir, next)
+  } catch (error) {
+    console.warn('[config] 写入失败:', error)
+    return { ok: false, error: 'WRITE_FAILED' }
+  }
+  return { ok: true, config: next }
+}
+
+/** 删一个目录。只动配置，历史账本一行不碰 */
+export function removeGameDir(baseDir: string, id: string): GameDirWriteResult {
+  const config = readConfig(baseDir)
+  const dirs = config.gameDirs.filter((dir) => dir.id !== id)
+  if (dirs.length === config.gameDirs.length) return { ok: false, error: 'NOT_FOUND' }
+
+  const next: AppConfig = { version: CONFIG_VERSION, gameDirs: dirs }
+  try {
+    writeConfig(baseDir, next)
+  } catch (error) {
+    console.warn('[config] 写入失败:', error)
+    return { ok: false, error: 'WRITE_FAILED' }
+  }
+  return { ok: true, config: next }
 }
 
 /** 采集层状态：S1 阶段只有"未配置"和"待机"，watcher 接入后才会出现 watching */
