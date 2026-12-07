@@ -9,8 +9,12 @@ import { xinfaVisual } from '@renderer/utils/xinfa-icons'
 
 const appStore = useAppStore()
 
-/** 示例数据开关：M2 接上真实数据后连同 mocks 目录一起删掉 */
-const showMock = ref(true)
+/**
+ * 示例数据只在开发模式里默认打开：打包给测试者时账本必须是空的，
+ * 否则对方会以为"这软件自己记了 9 场本"。开发态仍可用按钮来回切。
+ */
+const isDev = import.meta.env.DEV
+const showMock = ref(isDev)
 const keyword = ref('')
 const characterFilter = ref('')
 const statusFilter = ref<'' | LedgerRow['status']>('')
@@ -234,7 +238,7 @@ const emptyText = computed(() => {
 
     <template v-else>
       <el-empty :description="emptyText" :image-size="96">
-        <el-button size="small" @click="showMock = true">看示例数据</el-button>
+        <el-button v-if="isDev" size="small" @click="showMock = true">看示例数据</el-button>
       </el-empty>
     </template>
   </PageShell>
