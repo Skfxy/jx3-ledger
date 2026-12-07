@@ -3,10 +3,9 @@ import { isAbsolute } from 'node:path'
 import { IPC } from '@shared/ipc-channels'
 import type { GameDirInspection, SaveGameDirResult } from '@shared/types'
 import {
-  addGameDir,
+  clearGameDir,
   readConfigSummary,
-  removeGameDir,
-  updateGameDir
+  setGameDir
 } from '@main/services/app-config'
 import { inspectGameDir } from '@main/services/game-dir'
 import { initDatabase } from '@main/database/runtime'
@@ -36,14 +35,6 @@ function parsePath(input: unknown): string | null {
   if (typeof input !== 'string') return null
   const path = input.trim()
   return path.length > 0 ? path : null
-}
-
-function parseId(input: unknown): string | null {
-  if (typeof input !== 'object' || input === null) return null
-  const record = input as Record<string, unknown>
-  if (typeof record.id !== 'string') return null
-  const id = record.id.trim()
-  return id.length > 0 ? id : null
 }
 
 const EMPTY_INSPECTION: GameDirInspection = {
@@ -89,7 +80,7 @@ export function registerConfigIpc(): void {
     const inspection = inspectGameDir(root)
     if (!inspection.canSave) return { ok: false, error: 'VALIDATION_FAILED' }
 
-    const saved = addGameDir(baseDir(), {
+    const saved = setGameDir(baseDir(), {
       root,
       label: parsed.label,
       dataDir: inspection.dataDir ?? undefined,
@@ -103,41 +94,12 @@ export function registerConfigIpc(): void {
     return { ok: true, summary: readConfigSummary(baseDir()) }
   })
 
-  ipcMain.handle(IPC.CONFIG_UPDATE_GAME_DIR, (_event, input: unknown): SaveGameDirResult => {
-    const id = parseId(input)
-    if (!id) return { ok: false, error: 'INVALID_ARGUMENT' }
-
-    const record = input as Record<string, unknown>
-    const label = typeof record.label === 'string' ? record.label : undefined
-    const root = typeof record.root === 'string' ? record.root.trim() : undefined
-
-    let dataDir: string | undefined
-    let valid: boolean | undefined
-    if (root !== undefined) {
-      if (!isAbsolute(root)) return { ok: false, error: 'NOT_ABSOLUTE_PATH' }
-      // 换路径同样重新检查，别让"改配置"成为绕过校验的后门
-      const inspection = inspectGameDir(root)
-      if (!inspection.canSave) return { ok: false, error: 'VALIDATION_FAILED' }
-      dataDir = inspection.dataDir ?? undefined
-      valid = inspection.checks.every((check) => check.passed)
-    }
-
-    const saved = updateGameDir(baseDir(), id, { root, label, dataDir, valid })
-    if (!saved.ok) return saved
-
-    initDatabase(true)
-    return { ok: true, summary: readConfigSummary(baseDir()) }
-  })
-
-  ipcMain.handle(IPC.CONFIG_REMOVE_GAME_DIR, (_event, input: unknown): SaveGameDirResult => {
-    const id = parseId(input)
-    if (!id) return { ok: false, error: 'INVALID_ARGUMENT' }
-
-    const removed = removeGameDir(baseDir(), id)
-    if (!removed.ok) return removed
+  ipcMain.handle(IPC.CONFIG_CLEAR_GAME_DIR, (): SaveGameDirResult => {
+    const cleared = clearGameDir(baseDir())
+    if (!cleared.ok) return cleared
 
     const summary = readConfigSummary(baseDir())
-    // 删光了就退回只读/未创建：不留一个还能写的空库，也别假装还在监听
+    // 清掉目录就退回只读/未创建：不留一个还能写的空库，也别假装还在监听
     initDatabase(summary.configured)
     return { ok: true, summary }
   })

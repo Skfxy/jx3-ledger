@@ -21,7 +21,7 @@ export interface School {
   forceName?: string
 }
 
-/** 游戏目录配置：一个用户可以配多个（正式服 / 怀旧服 / 不同客户端） */
+/** 游戏目录配置：只支持一个，正式服（旗舰 / 无界），不含怀旧服 */
 export interface GameDir {
   id: string
   /** 用户选择的原始目录 */
@@ -140,18 +140,19 @@ export type CollectorState = 'unconfigured' | 'idle' | 'watching' | 'raid_active
 /**
  * 落盘的配置。只有用户显式给出的东西才写在这里：
  * 路径、标签、开关。任何推测出来的值都不进来（见 AGENTS.md 硬约束 0）。
+ * 单目录：只支持正式服（旗舰 / 无界），不含怀旧服。
  */
 export interface AppConfig {
   /** 配置结构版本，将来加字段时按它做兼容 */
   version: number
-  /** 多客户端：正式服 / 怀旧服各自一条 */
-  gameDirs: GameDir[]
+  /** 唯一的游戏目录；未配置为 null */
+  gameDir: GameDir | null
 }
 
 /** 采集层需要的配置摘要，由主进程算好交给渲染层，渲染层不自己判"算不算已配置" */
 export interface ConfigSummary {
   configured: boolean
-  gameDirs: GameDir[]
+  gameDir: GameDir | null
   collectorState: CollectorState
 }
 
@@ -163,9 +164,7 @@ export type SaveGameDirResult =
 export type SaveGameDirError =
   | 'INVALID_ARGUMENT'
   | 'NOT_ABSOLUTE_PATH'
-  | 'DUPLICATE_ROOT'
   | 'VALIDATION_FAILED'
-  | 'NOT_FOUND'
   | 'WRITE_FAILED'
 
 /** 校验项级别：硬性失败不许保存，软性失败只标"待诊断" */

@@ -65,6 +65,14 @@ describe('MY#DATA 定位', () => {
     expect(locateMyData(join(root, 'bin'))).toBe(dataDir)
   })
 
+  it('bin 下没见过的客户端目录也认得（正式服的旗舰 / 无界都走这条）', () => {
+    const root = makeRoot()
+    const dataDir = mkdirs(root, 'bin', 'zhcn_ub', 'interface', 'MY#DATA')
+
+    expect(locateMyData(root)).toBe(dataDir)
+    expect(locateMyData(join(root, 'bin'))).toBe(dataDir)
+  })
+
   it('无关目录返回 null', () => {
     const root = makeRoot()
     // 多套一层，避免"向上两层"探到系统临时目录里的其他数据

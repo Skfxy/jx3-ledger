@@ -18,12 +18,10 @@ export const IPC = {
   CONFIG_PICK_DIRECTORY: 'config:pick-directory',
   /** 配置：检查一个目录（定位 MY#DATA + 五项校验），不落盘 */
   CONFIG_INSPECT_DIR: 'config:inspect-dir',
-  /** 配置：保存一个游戏目录 */
+  /** 配置：保存（或覆盖）唯一的游戏目录 */
   CONFIG_SAVE_GAME_DIR: 'config:save-game-dir',
-  /** 配置：修改已存在的游戏目录（换路径或改名） */
-  CONFIG_UPDATE_GAME_DIR: 'config:update-game-dir',
-  /** 配置：删除一个游戏目录 */
-  CONFIG_REMOVE_GAME_DIR: 'config:remove-game-dir',
+  /** 配置：清除游戏目录配置 */
+  CONFIG_CLEAR_GAME_DIR: 'config:clear-game-dir',
 
   /** 窗口：最小化 */
   WINDOW_MINIMIZE: 'window:minimize',

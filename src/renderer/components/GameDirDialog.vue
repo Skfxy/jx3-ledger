@@ -7,9 +7,9 @@ import { GAME_DIR_ERROR_TEXT } from '@renderer/utils/game-dir-messages'
 import type { GameDir, GameDirInspection } from '@shared/types'
 
 /**
- * 添加 / 修改游戏目录的弹窗。
+ * 设置游戏目录的弹窗（单目录：保存即覆盖）。
  * 选完目录立刻走主进程检查，硬性项没过就不让存；
- * 修改时换路径同样重新检查，改名不动路径则沿用原来的结论。
+ * 只改名字不动路径时沿用原来的定位与结论。
  */
 const props = defineProps<{ modelValue: boolean; dir: GameDir | null }>()
 const emit = defineEmits<{ 'update:modelValue': [value: boolean]; saved: [] }>()
@@ -65,15 +65,14 @@ async function save(): Promise<void> {
 
   saving.value = true
   try {
-    const result = props.dir
-      ? await appStore.updateGameDir({ id: props.dir.id, root: path.value, label: label.value })
-      : await appStore.saveGameDir({ root: path.value, label: label.value })
+    // 单目录：保存即覆盖，不需要区分"新增"与"修改"
+    const result = await appStore.saveGameDir({ root: path.value, label: label.value })
 
     if (!result.ok) {
       ElMessage.error(GAME_DIR_ERROR_TEXT[result.error])
       return
     }
-    ElMessage.success(props.dir ? '已更新，采集会按新目录走' : '已添加')
+    ElMessage.success(props.dir ? '已更新，采集会按新目录走' : '已保存')
     emit('saved')
     emit('update:modelValue', false)
   } finally {

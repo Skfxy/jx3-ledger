@@ -22,15 +22,11 @@ const api = {
     /** 检查一个目录：定位 MY#DATA + 五项校验，不落盘 */
     inspectDir: (target: string): Promise<GameDirInspection> =>
       ipcRenderer.invoke(IPC.CONFIG_INSPECT_DIR, target),
-    /** 保存一个游戏目录 */
+    /** 保存（或覆盖）唯一的游戏目录 */
     saveGameDir: (input: { root: string; label?: string }): Promise<SaveGameDirResult> =>
       ipcRenderer.invoke(IPC.CONFIG_SAVE_GAME_DIR, input),
-    /** 修改已存在的目录：换路径和/或改名 */
-    updateGameDir: (input: { id: string; root?: string; label?: string }): Promise<SaveGameDirResult> =>
-      ipcRenderer.invoke(IPC.CONFIG_UPDATE_GAME_DIR, input),
-    /** 删除一个目录（只动配置，历史账本不受影响） */
-    removeGameDir: (id: string): Promise<SaveGameDirResult> =>
-      ipcRenderer.invoke(IPC.CONFIG_REMOVE_GAME_DIR, { id })
+    /** 清除游戏目录配置（历史账本不受影响） */
+    clearGameDir: (): Promise<SaveGameDirResult> => ipcRenderer.invoke(IPC.CONFIG_CLEAR_GAME_DIR)
   },
   window: {
     minimize: (): void => ipcRenderer.send(IPC.WINDOW_MINIMIZE),

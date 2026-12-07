@@ -11,35 +11,30 @@ import type { DatabaseStatus, GameDir } from '@shared/types'
 const appStore = useAppStore()
 const router = useRouter()
 
-/** 添加/修改弹窗：editing 为 null 表示"添加" */
+/** 设置目录弹窗：editing 为当前配置（没有就是首次设置） */
 const dialogVisible = ref(false)
 const editing = ref<GameDir | null>(null)
 
-function openCreate(): void {
-  editing.value = null
+function openDialog(): void {
+  editing.value = appStore.config?.gameDir ?? null
   dialogVisible.value = true
 }
 
-function openEdit(dir: GameDir): void {
-  editing.value = dir
-  dialogVisible.value = true
-}
-
-/** 删除只动配置，历史账本一行不碰，所以文案要把这点说清楚 */
-async function removeDir(dir: GameDir): Promise<void> {
+/** 清除只动配置，历史账本一行不碰，所以文案要把这点说清楚 */
+async function clearDir(): Promise<void> {
   try {
     await ElMessageBox.confirm(
-      `删除后「${dir.label}」不再被监听，历史账本不受影响。`,
-      '删除游戏目录',
-      { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' }
+      '清除后工具不再监听游戏目录，历史账本不受影响。',
+      '清除游戏目录',
+      { type: 'warning', confirmButtonText: '清除', cancelButtonText: '取消' }
     )
   } catch {
     return
   }
 
-  const result = await appStore.removeGameDir(dir.id)
+  const result = await appStore.clearGameDir()
   if (result.ok) {
-    ElMessage.success('已删除')
+    ElMessage.success('已清除')
   } else {
     ElMessage.error(GAME_DIR_ERROR_TEXT[result.error])
   }
@@ -93,7 +88,9 @@ function goSetup(): void {
     <section class="block">
       <div class="block-head">
         <h3 class="block-title">游戏目录</h3>
-        <el-button size="small" type="primary" plain @click="openCreate">添加目录</el-button>
+        <el-button v-if="!appStore.configured" size="small" type="primary" plain @click="openDialog">
+          设置目录
+        </el-button>
       </div>
 
       <el-alert
@@ -112,35 +109,36 @@ function goSetup(): void {
         </template>
       </el-alert>
 
-      <el-table
-        v-else
-        :data="appStore.config?.gameDirs ?? []"
-        size="small"
-        class="dirs"
-        empty-text="还没有目录"
-      >
-        <el-table-column prop="label" label="名称" width="120" />
-        <el-table-column prop="root" label="目录" show-overflow-tooltip />
-        <el-table-column label="MY#DATA" width="240" show-overflow-tooltip>
-          <template #default="{ row }">{{ row.dataDir ?? '未定位' }}</template>
-        </el-table-column>
-        <el-table-column label="状态" width="100">
-          <template #default="{ row }">
-            <el-tag size="small" :type="row.valid ? 'success' : 'warning'" effect="plain">
-              {{ row.valid ? '已配置' : '待诊断' }}
+      <template v-else-if="appStore.config?.gameDir">
+        <el-descriptions :column="1" border size="small" class="dir-info">
+          <el-descriptions-item label="名称">
+            {{ appStore.config.gameDir.label }}
+          </el-descriptions-item>
+          <el-descriptions-item label="目录">
+            <span class="selectable">{{ appStore.config.gameDir.root }}</span>
+          </el-descriptions-item>
+          <el-descriptions-item label="MY#DATA">
+            <span class="selectable">{{ appStore.config.gameDir.dataDir ?? '未定位' }}</span>
+          </el-descriptions-item>
+          <el-descriptions-item label="状态">
+            <el-tag
+              size="small"
+              :type="appStore.config.gameDir.valid ? 'success' : 'warning'"
+              effect="plain"
+            >
+              {{ appStore.config.gameDir.valid ? '已配置' : '待诊断' }}
             </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="操作" width="130">
-          <template #default="{ row }">
-            <el-button link type="primary" @click="openEdit(row as GameDir)">修改</el-button>
-            <el-button link type="danger" @click="removeDir(row as GameDir)">删除</el-button>
-          </template>
-        </el-table-column>
-      </el-table>
+          </el-descriptions-item>
+        </el-descriptions>
+
+        <div class="dir-actions">
+          <el-button size="small" @click="openDialog">修改</el-button>
+          <el-button size="small" type="danger" plain @click="clearDir">清除配置</el-button>
+        </div>
+      </template>
 
       <p class="note">
-        目录检查只读不写：定位 MY#DATA、看角色目录与记录文件是否齐；只有软性项没过时标「待诊断」，仍可正常保存。
+        只支持正式服单客户端（旗舰 / 无界），不含怀旧服。检查只读目录、不写不改；只有软性项没过时标「待诊断」，仍可正常保存。
       </p>
     </section>
 
@@ -193,6 +191,15 @@ function goSetup(): void {
 .dirs,
 .info {
   max-width: 760px;
+}
+
+.dir-info {
+  max-width: 760px;
+}
+
+.dir-actions {
+  display: flex;
+  gap: 8px;
 }
 
 .tip {

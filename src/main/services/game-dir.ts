@@ -66,6 +66,22 @@ function knownMyData(base: string): string | null {
 }
 
 /**
+ * `bin/<客户端>/interface/MY#DATA` 这一层不写死名字：
+ * 正式服有旗舰（zhcn_hd）与无界两个客户端，将来还可能再改，
+ * 所以只认"bin 下一层 + interface"这个形状，不认具体目录名。
+ */
+function wildcardMyData(base: string): string | null {
+  const binDir = join(base, 'bin')
+  if (!isDirectory(binDir)) return null
+  for (const entry of safeReadDir(binDir)) {
+    if (!entry.isDirectory()) continue
+    const candidate = join(binDir, entry.name, 'interface', MY_DATA_DIR_NAME)
+    if (isDirectory(candidate)) return candidate
+  }
+  return null
+}
+
+/**
  * 兜底：在 base 下深度 ≤2 找名为 MY#DATA 的目录。
  * 先同层扫完再下钻，命中就返回，访问量由 budget 兜住。
  */
@@ -108,6 +124,10 @@ export function locateMyData(root: string): string | null {
 
   for (const base of bases) {
     const hit = knownMyData(base)
+    if (hit) return hit
+  }
+  for (const base of bases) {
+    const hit = wildcardMyData(base)
     if (hit) return hit
   }
   for (const base of bases) {

@@ -49,7 +49,7 @@ export const useAppStore = defineStore('app', () => {
       config.value = await window.electronAPI.config.get()
     } catch (error) {
       console.error('[config] 读取配置摘要失败:', error)
-      config.value = { configured: false, gameDirs: [], collectorState: 'unconfigured' }
+      config.value = { configured: false, gameDir: null, collectorState: 'unconfigured' }
     }
   }
 
@@ -62,7 +62,7 @@ export const useAppStore = defineStore('app', () => {
     return window.electronAPI.config.inspectDir(target)
   }
 
-  /** 保存目录；成功后顺手刷新应用信息，页面无需重启 */
+  /** 保存目录（单目录，已存在即覆盖）；成功后顺手刷新应用信息，页面无需重启 */
   async function saveGameDir(input: { root: string; label?: string }): Promise<SaveGameDirResult> {
     const result = await window.electronAPI.config.saveGameDir(input)
     if (result.ok) {
@@ -72,23 +72,9 @@ export const useAppStore = defineStore('app', () => {
     return result
   }
 
-  /** 改一个已有目录（换路径或改名） */
-  async function updateGameDir(input: {
-    id: string
-    root?: string
-    label?: string
-  }): Promise<SaveGameDirResult> {
-    const result = await window.electronAPI.config.updateGameDir(input)
-    if (result.ok) {
-      config.value = result.summary
-      await loadAppInfo()
-    }
-    return result
-  }
-
-  /** 删一个目录；删光了采集状态会回到"未配置" */
-  async function removeGameDir(id: string): Promise<SaveGameDirResult> {
-    const result = await window.electronAPI.config.removeGameDir(id)
+  /** 清除目录配置；采集状态回到"未配置"，历史账本不动 */
+  async function clearGameDir(): Promise<SaveGameDirResult> {
+    const result = await window.electronAPI.config.clearGameDir()
     if (result.ok) {
       config.value = result.summary
       await loadAppInfo()
@@ -113,8 +99,7 @@ export const useAppStore = defineStore('app', () => {
     pickGameDir,
     inspectGameDir,
     saveGameDir,
-    updateGameDir,
-    removeGameDir,
+    clearGameDir,
     cancelWizard
   }
 })
