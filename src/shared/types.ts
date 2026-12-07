@@ -137,9 +137,46 @@ export interface ImportLog {
 /** 应用运行状态：采集层是否在工作 */
 export type CollectorState = 'unconfigured' | 'idle' | 'watching' | 'raid_active'
 
-/** 数据库可用状态，初始化失败时把原因带给界面 */
+/**
+ * 落盘的配置。只有用户显式给出的东西才写在这里：
+ * 路径、标签、开关。任何推测出来的值都不进来（见 AGENTS.md 硬约束 0）。
+ */
+export interface AppConfig {
+  /** 配置结构版本，将来加字段时按它做兼容 */
+  version: number
+  /** 多客户端：正式服 / 怀旧服各自一条 */
+  gameDirs: GameDir[]
+}
+
+/** 采集层需要的配置摘要，由主进程算好交给渲染层，渲染层不自己判"算不算已配置" */
+export interface ConfigSummary {
+  configured: boolean
+  gameDirs: GameDir[]
+  collectorState: CollectorState
+}
+
+/** 保存目录的结果：渲染层只看这两个字段，不需要知道错误码之外的东西 */
+export type SaveGameDirResult =
+  | { ok: true; summary: ConfigSummary }
+  | { ok: false; error: SaveGameDirError }
+
+export type SaveGameDirError =
+  | 'INVALID_ARGUMENT'
+  | 'NOT_ABSOLUTE_PATH'
+  | 'DUPLICATE_ROOT'
+  | 'WRITE_FAILED'
+
+/**
+ * 数据库状态：
+ * - ready    已配置，正常打开并跑过迁移，可写
+ * - readonly 未配置但历史库已存在，只读打开，历史账本仍可看
+ * - absent   未配置且没有库文件，刻意不创建
+ * - error    库存在但打不开，原因带给界面
+ */
+export type DatabaseState = 'ready' | 'readonly' | 'absent' | 'error'
+
 export interface DatabaseStatus {
-  ready: boolean
+  state: DatabaseState
   error: string | null
 }
 

@@ -12,6 +12,13 @@ export const IPC = {
   /** 打开外部链接 / 目录（后续用于"打开源文件所在目录"） */
   APP_OPEN_PATH: 'app:open-path',
 
+  /** 配置：读取当前配置摘要（是否已配置、目录列表） */
+  CONFIG_GET: 'config:get',
+  /** 配置：弹出系统目录选择框，返回用户选中的路径 */
+  CONFIG_PICK_DIRECTORY: 'config:pick-directory',
+  /** 配置：保存一个游戏目录 */
+  CONFIG_SAVE_GAME_DIR: 'config:save-game-dir',
+
   /** 窗口：最小化 */
   WINDOW_MINIMIZE: 'window:minimize',
   /** 窗口：最大化 / 还原切换 */

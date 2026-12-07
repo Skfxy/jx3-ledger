@@ -36,6 +36,11 @@ const collectorLabel = computed(() => {
       return '待机'
   }
 })
+
+/** 顶部横幅上的"去配置"：任何时候都能回到向导 */
+function goSetup(): void {
+  void router.push({ name: 'setup' })
+}
 </script>
 
 <template>
@@ -78,6 +83,12 @@ const collectorLabel = computed(() => {
       </el-header>
 
       <el-main class="main">
+        <div v-if="!appStore.configured && route.name !== 'setup'" class="banner">
+          <el-icon class="banner-icon"><Warning /></el-icon>
+          <span class="banner-text">未配置游戏目录，采集层没有启动，账本不会自动记账。</span>
+          <el-button link type="primary" @click="goSetup">去配置</el-button>
+        </div>
+
         <router-view v-slot="{ Component }">
           <transition name="page-fade" mode="out-in">
             <component :is="Component" />
@@ -174,5 +185,27 @@ const collectorLabel = computed(() => {
   padding: 16px;
   overflow-y: auto;
   background: var(--el-bg-color-page);
+}
+
+.banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--el-color-warning-light-5);
+  border-radius: 6px;
+  background: var(--el-color-warning-light-9);
+}
+
+.banner-icon {
+  color: var(--el-color-warning);
+  flex-shrink: 0;
+}
+
+.banner-text {
+  flex: 1;
+  font-size: 13px;
+  color: var(--el-text-color-regular);
 }
 </style>

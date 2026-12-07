@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { IPC } from '@shared/ipc-channels'
-import type { AppInfo } from '@shared/types'
+import type { AppInfo, ConfigSummary, SaveGameDirResult } from '@shared/types'
 
 /**
  * 渲染进程唯一可见的桥。
@@ -13,6 +13,15 @@ const api = {
     getInfo: (): Promise<AppInfo> => ipcRenderer.invoke(IPC.APP_GET_INFO),
     openPath: (target: string): Promise<{ ok: boolean; error?: string }> =>
       ipcRenderer.invoke(IPC.APP_OPEN_PATH, target)
+  },
+  config: {
+    /** 当前是否已配置、有哪些目录 */
+    get: (): Promise<ConfigSummary> => ipcRenderer.invoke(IPC.CONFIG_GET),
+    /** 弹系统目录选择框；用户取消返回 null */
+    pickDirectory: (): Promise<string | null> => ipcRenderer.invoke(IPC.CONFIG_PICK_DIRECTORY),
+    /** 保存一个游戏目录 */
+    saveGameDir: (input: { root: string; label?: string }): Promise<SaveGameDirResult> =>
+      ipcRenderer.invoke(IPC.CONFIG_SAVE_GAME_DIR, input)
   },
   window: {
     minimize: (): void => ipcRenderer.send(IPC.WINDOW_MINIMIZE),

@@ -4,6 +4,7 @@ import { APP_ID } from '@shared/constants'
 import { registerIpc } from '@main/ipc'
 import { createMainWindow, getMainWindow } from '@main/window'
 import { closeDatabase, initDatabase } from '@main/database/runtime'
+import { readConfig, summarize } from '@main/services/app-config'
 
 // userData 目录必须显式钉死：dev 模式下 app.getName() 是 "Electron"，
 // 打包后才是产品名，不钉就会出现「同一个用户两套账本库」。
@@ -32,8 +33,10 @@ app.whenReady().then(() => {
   registerIpc()
   createMainWindow()
 
-  // 先起窗口再初始化数据库：库坏了也要让用户看见错误提示，而不是白屏
-  initDatabase()
+  // 先起窗口再初始化数据库：库坏了也要让用户看见错误提示，而不是白屏。
+  // 是否建库由"有没有配过游戏目录"决定——未配置时连库文件都不创建。
+  const config = summarize(readConfig(app.getPath('userData')))
+  initDatabase(config.configured)
 
   app.on('activate', () => {
     // macOS：点击 Dock 图标且无窗口时重建

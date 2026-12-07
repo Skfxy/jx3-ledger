@@ -1,11 +1,27 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useRouter } from 'vue-router'
 import { useAppStore } from '@renderer/stores/app'
 import PageShell from '@renderer/components/PageShell.vue'
+import type { DatabaseStatus } from '@shared/types'
 
 const appStore = useAppStore()
+const router = useRouter()
 
-/** 这一屏同时充当"IPC 链路是否打通"的验证点 */
+/** 数据库状态的人话版本：未配置时"未创建"不是错误，别红着脸吓人 */
+function describeDatabase(status: DatabaseStatus): string {
+  switch (status.state) {
+    case 'ready':
+      return '已就绪'
+    case 'readonly':
+      return '只读打开（未配置游戏目录，历史账本仍可查看）'
+    case 'absent':
+      return '未创建（还没配过游戏目录）'
+    default:
+      return `不可用：${status.error ?? '未知原因'}`
+  }
+}
+
 const infoRows = computed(() => {
   const info = appStore.appInfo
   if (!info) return []
@@ -16,57 +32,124 @@ const infoRows = computed(() => {
     { label: 'Node', value: info.node },
     { label: '平台', value: `${info.platform} / ${info.arch}` },
     { label: '数据目录', value: info.userDataPath },
-    {
-      label: '数据库',
-      value: info.database.ready ? '已就绪' : `不可用：${info.database.error ?? '未知原因'}`
-    }
+    { label: '数据库', value: describeDatabase(info.database) }
   ]
 })
+
+const databaseError = computed(() =>
+  appStore.appInfo?.database.state === 'error'
+    ? (appStore.appInfo.database.error ?? '未知原因')
+    : null
+)
+
+function goSetup(): void {
+  void router.push({ name: 'setup' })
+}
 </script>
 
 <template>
   <PageShell
     title="设置"
-    description="游戏目录管理、人数阈值、系统收支开关、开机自启、数据目录与备份。当前仅展示运行环境，配置项待 FR-00 / FR-08 实现。"
+    description="游戏目录管理、人数阈值、系统收支开关、开机自启、数据目录与备份。当前已接入游戏目录配置（E01-S1）。"
     requirement="FR-00 / FR-08"
   >
-    <el-descriptions :column="1" border size="small" class="info">
-      <el-descriptions-item v-for="row in infoRows" :key="row.label" :label="row.label">
-        <span class="selectable">{{ row.value }}</span>
-      </el-descriptions-item>
-      <el-descriptions-item v-if="infoRows.length === 0" label="运行环境">
-        读取中…
-      </el-descriptions-item>
-    </el-descriptions>
+    <section class="block">
+      <h3 class="block-title">游戏目录</h3>
 
-    <el-alert
-      v-if="appStore.appInfo && !appStore.appInfo.database.ready"
-      class="tip"
-      type="error"
-      :closable="false"
-      show-icon
-      title="本地数据库不可用"
-      :description="appStore.appInfo.database.error ?? '未知原因'"
-    />
+      <el-alert
+        v-if="!appStore.configured"
+        class="tip"
+        type="warning"
+        :closable="false"
+        show-icon
+        title="还没有配置游戏目录"
+      >
+        <template #default>
+          <div class="alert-body">
+            <span>没配目录之前采集层不会启动，工具不会自动记账；历史账本不受影响。</span>
+            <el-button type="primary" link @click="goSetup">去配置</el-button>
+          </div>
+        </template>
+      </el-alert>
 
-    <el-alert
-      class="tip"
-      type="info"
-      :closable="false"
-      show-icon
-      title="采集层当前未启动"
-      description="按 FR-00，必须先由用户显式指定游戏目录并通过校验，采集层才会开始监听。"
-    />
+      <el-table
+        v-else
+        :data="appStore.config?.gameDirs ?? []"
+        size="small"
+        class="dirs"
+        empty-text="还没有目录"
+      >
+        <el-table-column prop="label" label="名称" width="120" />
+        <el-table-column prop="root" label="目录" show-overflow-tooltip />
+        <el-table-column label="状态" width="100">
+          <template #default="{ row }">
+            <el-tag size="small" :type="row.valid ? 'success' : 'warning'" effect="plain">
+              {{ row.valid ? '已配置' : '待诊断' }}
+            </el-tag>
+          </template>
+        </el-table-column>
+      </el-table>
+
+      <p class="note">
+        目录的定位与五项校验在 E01-S2 接入；在那之前这里只记录你选过的路径，不做探测。
+      </p>
+    </section>
+
+    <section class="block">
+      <h3 class="block-title">运行环境</h3>
+      <el-descriptions :column="1" border size="small" class="info">
+        <el-descriptions-item v-for="row in infoRows" :key="row.label" :label="row.label">
+          <span class="selectable">{{ row.value }}</span>
+        </el-descriptions-item>
+        <el-descriptions-item v-if="infoRows.length === 0" label="运行环境">读取中…</el-descriptions-item>
+      </el-descriptions>
+
+      <el-alert
+        v-if="databaseError"
+        class="tip"
+        type="error"
+        :closable="false"
+        show-icon
+        title="本地数据库不可用"
+        :description="databaseError"
+      />
+    </section>
   </PageShell>
 </template>
 
 <style scoped>
+.block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 760px;
+  margin-bottom: 24px;
+}
+
+.block-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.dirs,
 .info {
-  max-width: 720px;
+  max-width: 760px;
 }
 
 .tip {
-  margin-top: 16px;
-  max-width: 720px;
+  max-width: 760px;
+}
+
+.alert-body {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--el-text-color-placeholder);
 }
 </style>

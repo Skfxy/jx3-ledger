@@ -1,8 +1,8 @@
 import { app } from 'electron'
 import { join } from 'node:path'
-import { connectDatabase, type DatabaseHandle } from './connect'
+import { connectDatabase, type ConnectOptions, type DatabaseHandle } from './connect'
 
-export type { DatabaseHandle }
+export type { DatabaseHandle, ConnectOptions }
 
 /** 库文件名固定，随用户数据目录走，与安装位置无关 */
 export const DB_FILE_NAME = 'jx3-ledger.db'
@@ -18,6 +18,9 @@ export function migrationsDirectory(): string {
 }
 
 /** 打开用户数据目录下的账本库，路径规则见 specs/local-persistence */
-export function openDatabase(filePath: string = resolveDatabasePath()): DatabaseHandle {
-  return connectDatabase(filePath, migrationsDirectory())
+export function openDatabase(
+  filePath: string = resolveDatabasePath(),
+  options: ConnectOptions = {}
+): DatabaseHandle {
+  return connectDatabase(filePath, migrationsDirectory(), options)
 }

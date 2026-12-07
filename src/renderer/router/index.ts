@@ -1,5 +1,6 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
 import type { RouteRecordRaw } from 'vue-router'
+import { useAppStore } from '@renderer/stores/app'
 
 /**
  * 路由表。
@@ -55,6 +56,25 @@ const routes: RouteRecordRaw[] = [
 const router = createRouter({
   history: createWebHashHistory(),
   routes
+})
+
+/**
+ * 首次启动拦截（FR-00）：
+ * - 没配过目录 → 一律先落向导；用户在本会话里点过"暂不配置"才放行进主界面
+ * - 已配过目录还想进向导 → 回账本，避免用户配完再被领回空向导
+ * 配置摘要在 store 里缓存一次，后续导航不再走 IPC。
+ */
+router.beforeEach(async (to) => {
+  const appStore = useAppStore()
+  if (!appStore.config) await appStore.loadConfig()
+
+  if (!appStore.configured && to.name !== 'setup' && !appStore.wizardCancelled) {
+    return { name: 'setup' }
+  }
+  if (appStore.configured && to.name === 'setup') {
+    return { name: 'ledger' }
+  }
+  return true
 })
 
 export default router

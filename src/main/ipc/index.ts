@@ -1,4 +1,5 @@
 import { registerAppIpc } from './app'
+import { registerConfigIpc } from './config'
 import { registerWindowIpc } from './window'
 
 /**
@@ -9,5 +10,6 @@ import { registerWindowIpc } from './window'
  */
 export function registerIpc(): void {
   registerAppIpc()
+  registerConfigIpc()
   registerWindowIpc()
 }

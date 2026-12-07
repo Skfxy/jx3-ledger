@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
-import type { AppInfo, CollectorState } from '@shared/types'
+import { computed, ref } from 'vue'
+import type { AppInfo, CollectorState, ConfigSummary, SaveGameDirResult } from '@shared/types'
 
 /**
  * 应用级状态。
@@ -13,11 +13,21 @@ export const useAppStore = defineStore('app', () => {
   /** 应用与运行环境信息，由 preload 桥获取 */
   const appInfo = ref<AppInfo | null>(null)
 
+  /** 配置摘要：是否配过目录、配了哪些。null 表示还没读 */
+  const config = ref<ConfigSummary | null>(null)
+
   /**
-   * 采集层状态。框架阶段固定为 unconfigured，
-   * 接入 FR-00 的目录配置后由主进程推送真实状态。
+   * 本次会话里用户主动点了"暂不配置"。
+   * 只影响本会话的路由拦截，不落盘——下次启动仍然会把人领回向导。
    */
-  const collectorState = ref<CollectorState>('unconfigured')
+  const wizardCancelled = ref(false)
+
+  /** 采集层状态，由配置摘要驱动；watcher 接入前只有"未配置 / 待机"两种 */
+  const collectorState = computed<CollectorState>(
+    () => config.value?.collectorState ?? 'unconfigured'
+  )
+
+  const configured = computed(() => config.value?.configured ?? false)
 
   function toggleSidebar(): void {
     sidebarCollapsed.value = !sidebarCollapsed.value
@@ -27,16 +37,46 @@ export const useAppStore = defineStore('app', () => {
     appInfo.value = await window.electronAPI.app.getInfo()
   }
 
-  function setCollectorState(state: CollectorState): void {
-    collectorState.value = state
+  /** 拉一次配置摘要。失败不抛给组件，按未配置处理——界面宁可保守也不能白屏 */
+  async function loadConfig(): Promise<void> {
+    try {
+      config.value = await window.electronAPI.config.get()
+    } catch (error) {
+      console.error('[config] 读取配置摘要失败:', error)
+      config.value = { configured: false, gameDirs: [], collectorState: 'unconfigured' }
+    }
+  }
+
+  async function pickGameDir(): Promise<string | null> {
+    return window.electronAPI.config.pickDirectory()
+  }
+
+  /** 保存目录；成功后顺手刷新应用信息，页面无需重启 */
+  async function saveGameDir(input: { root: string; label?: string }): Promise<SaveGameDirResult> {
+    const result = await window.electronAPI.config.saveGameDir(input)
+    if (result.ok) {
+      config.value = result.summary
+      await loadAppInfo()
+    }
+    return result
+  }
+
+  function cancelWizard(): void {
+    wizardCancelled.value = true
   }
 
   return {
     sidebarCollapsed,
     appInfo,
+    config,
+    wizardCancelled,
     collectorState,
+    configured,
     toggleSidebar,
     loadAppInfo,
-    setCollectorState
+    loadConfig,
+    pickGameDir,
+    saveGameDir,
+    cancelWizard
   }
 })
