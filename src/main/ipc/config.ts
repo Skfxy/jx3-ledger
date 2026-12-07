@@ -4,6 +4,7 @@ import { IPC } from '@shared/ipc-channels'
 import type { ConfigSummary, GameDirInspection, SaveGameDirResult } from '@shared/types'
 import { clearGameDir, readConfig, setGameDir, summarize } from '@main/services/app-config'
 import { inspectGameDir, isGameDirAlive } from '@main/services/game-dir'
+import { collector } from '@main/services/collector'
 import { initDatabase } from '@main/database/runtime'
 import { getMainWindow } from '@main/window'
 
@@ -26,7 +27,12 @@ function baseDir(): string {
 function currentSummary(): ConfigSummary {
   const config = readConfig(baseDir())
   const missing = config.gameDir ? !isGameDirAlive(config.gameDir) : false
-  return summarize(config, missing)
+  const summary = summarize(config, missing)
+  return {
+    ...summary,
+    // 采集状态以运行时为准：配了目录但 watcher 起不来（权限/盘符没了）时不能报"正在监听"
+    collectorState: config.gameDir ? collector.collectorState : 'unconfigured'
+  }
 }
 
 function parseSaveInput(input: unknown): { root: string; label?: string } | null {
@@ -97,12 +103,22 @@ export function registerConfigIpc(): void {
 
     // 配好目录立刻把库升级成可写，不然用户得重启一次才能开始记账
     initDatabase(true)
+
+    // 目录换了就先把旧 watcher 摘掉再挂新的，绝不允许两套监听同时跑
+    if (inspection.dataDir) {
+      collector.start(inspection.dataDir, baseDir())
+    } else {
+      collector.reset()
+    }
+
     return { ok: true, summary: currentSummary() }
   })
 
   ipcMain.handle(IPC.CONFIG_CLEAR_GAME_DIR, (): SaveGameDirResult => {
     const cleared = clearGameDir(baseDir())
     if (!cleared.ok) return cleared
+
+    collector.reset()
 
     const summary = currentSummary()
     // 清掉目录就退回只读/未创建：不留一个还能写的空库，也别假装还在监听

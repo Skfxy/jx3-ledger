@@ -85,8 +85,21 @@ async function clearDir(): Promise<void> {
   }
 }
 
-/** 数据库状态的人话版本：未配置时"未创建"不是错误，别红着脸吓人 */
-function describeDatabase(status: DatabaseStatus): string {
+/** 采集层状态：watcher 是否真的挂上了，不能只看"配过目录" */
+function describeCollector(state: string): string {
+  switch (state) {
+    case 'watching':
+      return '监听中'
+    case 'idle':
+      return '待机（未监听）'
+    case 'raid_active':
+      return '正在记账'
+    default:
+      return '未配置'
+  }
+}
+
+/** 数据库状态的人话版本：未配置时"未创建"不是错误，别红着脸吓人 */function describeDatabase(status: DatabaseStatus): string {
   switch (status.state) {
     case 'ready':
       return '已就绪'
@@ -179,6 +192,9 @@ function goSetup(): void {
                     : '待诊断'
               }}
             </el-tag>
+          </el-descriptions-item>
+          <el-descriptions-item label="采集">
+            {{ describeCollector(appStore.collectorState) }}
           </el-descriptions-item>
         </el-descriptions>
 

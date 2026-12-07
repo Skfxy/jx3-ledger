@@ -5,6 +5,8 @@ import { registerIpc } from '@main/ipc'
 import { createMainWindow, getMainWindow } from '@main/window'
 import { closeDatabase, initDatabase } from '@main/database/runtime'
 import { readConfig, summarize } from '@main/services/app-config'
+import { collector } from '@main/services/collector'
+import { locateMyData } from '@main/services/game-dir'
 
 // userData 目录必须显式钉死：dev 模式下 app.getName() 是 "Electron"，
 // 打包后才是产品名，不钉就会出现「同一个用户两套账本库」。
@@ -38,6 +40,16 @@ app.whenReady().then(() => {
   const config = summarize(readConfig(app.getPath('userData')))
   initDatabase(config.configured)
 
+  // 已配置就在启动时把监听挂上：用户开游戏的那一刻就该在工作，而不是等他进设置页
+  if (config.configured && config.gameDir) {
+    const dataDir = config.gameDir.dataDir ?? locateMyData(config.gameDir.root)
+    if (dataDir) {
+      collector.start(dataDir, app.getPath('userData'))
+    } else {
+      console.warn('[collector] 配置里没有可用的 MY#DATA，本次不启动监听')
+    }
+  }
+
   app.on('activate', () => {
     // macOS：点击 Dock 图标且无窗口时重建
     if (BrowserWindow.getAllWindows().length === 0) createMainWindow()
@@ -45,6 +57,7 @@ app.whenReady().then(() => {
 })
 
 app.on('will-quit', () => {
+  collector.stop()
   closeDatabase()
 })
 
