@@ -37,6 +37,17 @@ baseline_revision: 3ef72de
 
 **退出条件（写进代码注释）**：M2 接上真实入库后，删掉 `src/renderer/mocks/` 与 `showMock` 开关即可，其余布局与样式直接复用。
 
+## ③ 门派心法图标（替换文字圆点）
+
+用户要求："用门派心法 icon 图标替换文字"。
+
+- 来源：`https://www.jx3box.com/app/design/icon`（魔盒图标库），直链 `https://img.jx3box.com/image/xf/<心法ID>.png`（48×48 PNG）。
+- 收录 19 个门派 30 个心法的图标，落在 `src/renderer/assets/xinfa/<id>.png`（共 194 KB），由 `scripts/fetch-xinfa-icons.mjs` 可重跑。
+- `src/renderer/utils/xinfa-icons.ts`：心法名 → ID → 本地 URL，构建期 `import.meta.glob` 打包，运行时零请求（INV-2）。
+- 未收录的心法（万灵山庄·山海心诀、段氏·周天功）退回「门派首字 + 门派色」圆点，不猜 ID。
+- 列表角色列：26px 图标（圆角 4px）+ 角色名，副行改为「区服 · 心法」。
+- 版权：归西山居；仅本地展示，随安装包分发，不单独再分发素材，授权挂 PRD OQ-11。
+
 ## Verification
 
 - `npm test` 54 passed（新增 logger 5 条：正常写入 / 非 Error 对象 / 未初始化不抛 / listLogs 排序 / 14 天清理）

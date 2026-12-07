@@ -5,7 +5,7 @@ import PageShell from '@renderer/components/PageShell.vue'
 import { useAppStore } from '@renderer/stores/app'
 import { MOCK_ROWS } from '@renderer/mocks/ledger-mock'
 import type { LedgerRow } from '@renderer/mocks/ledger-mock'
-import { schoolStyle } from '@renderer/utils/school-style'
+import { xinfaVisual } from '@renderer/utils/xinfa-icons'
 
 const appStore = useAppStore()
 
@@ -64,6 +64,11 @@ const STATUS_TEXT: Record<LedgerRow['status'], { label: string; type: 'success' 
 /** el-table 的插槽作用域是 any，这里收口一次，模板里就不用再断言 */
 function statusOf(status: LedgerRow['status']): { label: string; type: 'success' | 'info' | 'danger' } {
   return STATUS_TEXT[status]
+}
+
+/** 心法图标：收录了就显示官方图标，没收录退回门派色圆点 */
+function visualOf(row: LedgerRow): ReturnType<typeof xinfaVisual> {
+  return xinfaVisual(row.xinfa)
 }
 
 const emptyText = computed(() => {
@@ -137,15 +142,27 @@ const emptyText = computed(() => {
           </template>
         </el-table-column>
 
-        <el-table-column label="角色" min-width="168">
+        <el-table-column label="角色" min-width="178">
           <template #default="{ row }">
             <div class="character">
-              <span class="school-dot" :style="{ backgroundColor: schoolStyle(row.school).color }">
-                {{ schoolStyle(row.school).short }}
+              <img
+                v-if="visualOf(row).url"
+                class="xinfa-icon"
+                :src="visualOf(row).url!"
+                :alt="row.xinfa"
+                :title="`${row.school} · ${row.xinfa}`"
+              />
+              <span
+                v-else
+                class="school-dot"
+                :style="{ backgroundColor: visualOf(row).color }"
+                :title="`${row.school} · ${row.xinfa}`"
+              >
+                {{ visualOf(row).short }}
               </span>
               <div class="character-text">
                 <span class="character-name">{{ row.character }}</span>
-                <span class="character-sub">{{ row.server }} · {{ row.school }}</span>
+                <span class="character-sub">{{ row.server }} · {{ row.xinfa }}</span>
               </div>
             </div>
           </template>
@@ -289,12 +306,21 @@ const emptyText = computed(() => {
   gap: 8px;
 }
 
+.xinfa-icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 4px;
+  flex: none;
+  /* 原图就是 48px，放大一点点用高频采样，边缘更干净 */
+  image-rendering: auto;
+}
+
 .school-dot {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
+  width: 26px;
+  height: 26px;
   border-radius: 50%;
   font-size: 11px;
   font-weight: 600;
