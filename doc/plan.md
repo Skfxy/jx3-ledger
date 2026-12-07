@@ -427,3 +427,4 @@ export function createFloatingWindow(): BrowserWindow {
 - `.jx3dat` 解析库：https://www.jx3box.com/tool/74589
 - 参考产品：https://www.jx3box.com/tool/109464 （TNT 工作台）
 - JX3DungeonTracker：https://github.com/DUr6Scb2h/JX3DungeonTracker
+- 剑网三 icon 图标库：https://www.jx3box.com/app/design/icon （界面图标来源；须在开发期下载后本地打包，运行时不联网，见 INV-2）

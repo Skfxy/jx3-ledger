@@ -1,0 +1,6 @@
+[core]
+project_name = "jx3-ledger"
+output_folder = "{project-root}/_bmad-output"
+
+[modules.core-tools]
+design_system = ""
