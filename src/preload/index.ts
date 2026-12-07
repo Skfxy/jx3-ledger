@@ -1,6 +1,12 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { IPC } from '@shared/ipc-channels'
-import type { AppInfo, ConfigSummary, GameDirInspection, SaveGameDirResult } from '@shared/types'
+import type {
+  AppInfo,
+  ConfigSummary,
+  EnvReportResult,
+  GameDirInspection,
+  SaveGameDirResult
+} from '@shared/types'
 
 /**
  * 渲染进程唯一可见的桥。
@@ -27,6 +33,10 @@ const api = {
       ipcRenderer.invoke(IPC.CONFIG_SAVE_GAME_DIR, input),
     /** 清除游戏目录配置（历史账本不受影响） */
     clearGameDir: (): Promise<SaveGameDirResult> => ipcRenderer.invoke(IPC.CONFIG_CLEAR_GAME_DIR)
+  },
+  report: {
+    /** 生成环境检测报告；只读游戏目录，报告落在应用数据目录 */
+    generate: (): Promise<EnvReportResult> => ipcRenderer.invoke(IPC.REPORT_GENERATE)
   },
   window: {
     minimize: (): void => ipcRenderer.send(IPC.WINDOW_MINIMIZE),

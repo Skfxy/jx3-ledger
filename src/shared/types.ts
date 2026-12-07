@@ -223,6 +223,11 @@ export interface DatabaseStatus {
   error: string | null
 }
 
+/** 环境检测报告的结果：成功时带落盘路径与全文，失败只带一句话原因 */
+export type EnvReportResult =
+  | { ok: true; path: string; text: string; summary: string; durationMs: number }
+  | { ok: false; error: string }
+
 /** 应用信息，供设置页与关于页展示 */
 export interface AppInfo {
   name: string

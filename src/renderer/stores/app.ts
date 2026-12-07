@@ -4,6 +4,7 @@ import type {
   AppInfo,
   CollectorState,
   ConfigSummary,
+  EnvReportResult,
   GameDirInspection,
   SaveGameDirResult
 } from '@shared/types'
@@ -91,6 +92,11 @@ export const useAppStore = defineStore('app', () => {
     wizardCancelled.value = true
   }
 
+  /** 生成环境检测报告。失败原因原样带回给页面，不在这里吞掉 */
+  async function generateEnvReport(): Promise<EnvReportResult> {
+    return window.electronAPI.report.generate()
+  }
+
   return {
     sidebarCollapsed,
     appInfo,
@@ -105,6 +111,7 @@ export const useAppStore = defineStore('app', () => {
     inspectGameDir,
     saveGameDir,
     clearGameDir,
-    cancelWizard
+    cancelWizard,
+    generateEnvReport
   }
 })

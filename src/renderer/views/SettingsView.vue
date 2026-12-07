@@ -6,7 +6,9 @@ import { useAppStore } from '@renderer/stores/app'
 import PageShell from '@renderer/components/PageShell.vue'
 import GameDirDialog from '@renderer/components/GameDirDialog.vue'
 import { GAME_DIR_ERROR_TEXT } from '@renderer/utils/game-dir-messages'
-import type { DatabaseStatus, GameDir } from '@shared/types'
+import type { DatabaseStatus, EnvReportResult, GameDir } from '@shared/types'
+
+type ReportOk = Extract<EnvReportResult, { ok: true }>
 
 const appStore = useAppStore()
 const router = useRouter()
@@ -14,6 +16,49 @@ const router = useRouter()
 /** 设置目录弹窗：editing 为当前配置（没有就是首次设置） */
 const dialogVisible = ref(false)
 const editing = ref<GameDir | null>(null)
+
+/** 环境检测报告：生成一次留在页面上，方便复制路径或整段贴出来 */
+const reportLoading = ref(false)
+const report = ref<ReportOk | null>(null)
+const reportError = ref<string | null>(null)
+const reportExpanded = ref(false)
+
+async function runReport(): Promise<void> {
+  reportLoading.value = true
+  reportError.value = null
+  try {
+    const result = await appStore.generateEnvReport()
+    if (result.ok) {
+      report.value = result
+    } else {
+      reportError.value = result.error
+    }
+  } catch (error) {
+    reportError.value = error instanceof Error ? error.message : String(error)
+  } finally {
+    reportLoading.value = false
+  }
+}
+
+/** 报告目录由主进程给，这里只负责把这个路径交给系统打开 */
+async function openReportFolder(): Promise<void> {
+  if (!report.value) return
+  const path = report.value.path
+  const cut = Math.max(path.lastIndexOf('\\'), path.lastIndexOf('/'))
+  const folder = cut > 0 ? path.slice(0, cut) : path
+  const result = await window.electronAPI.app.openPath(folder)
+  if (!result.ok) ElMessage.error(`打开目录失败：${result.error ?? '未知原因'}`)
+}
+
+async function copyReport(): Promise<void> {
+  if (!report.value) return
+  try {
+    await navigator.clipboard.writeText(report.value.text)
+    ElMessage.success('报告全文已复制')
+  } catch {
+    ElMessage.error('复制失败，请打开文件后手动复制')
+  }
+}
 
 function openDialog(): void {
   editing.value = appStore.config?.gameDir ?? null
@@ -149,6 +194,57 @@ function goSetup(): void {
     </section>
 
     <section class="block">
+      <div class="block-head">
+        <h3 class="block-title">环境检测</h3>
+        <el-button
+          size="small"
+          type="primary"
+          plain
+          :loading="reportLoading"
+          :disabled="!appStore.configured"
+          @click="runReport"
+        >
+          生成报告
+        </el-button>
+      </div>
+
+      <p class="note">
+        导出目录树、角色目录命名、文件大小、写入频率与样本字段清单，用来回填
+        <code>doc/data-format.md</code> 里的六项未知。只读游戏目录，报告写到应用数据目录。
+        游戏正在记账时会额外采样 8 秒写入频率。
+      </p>
+
+      <el-alert
+        v-if="reportError"
+        class="tip"
+        type="error"
+        :closable="false"
+        show-icon
+        :title="reportError"
+      />
+
+      <template v-if="report">
+        <el-descriptions :column="1" border size="small" class="dir-info">
+          <el-descriptions-item label="报告文件">
+            <span class="selectable">{{ report.path }}</span>
+          </el-descriptions-item>
+          <el-descriptions-item label="内容摘要">{{ report.summary }}</el-descriptions-item>
+          <el-descriptions-item label="耗时">{{ report.durationMs }} ms</el-descriptions-item>
+        </el-descriptions>
+
+        <div class="dir-actions">
+          <el-button size="small" @click="openReportFolder">打开所在文件夹</el-button>
+          <el-button size="small" @click="copyReport">复制全文</el-button>
+          <el-button size="small" link @click="reportExpanded = !reportExpanded">
+            {{ reportExpanded ? '收起全文' : '查看全文' }}
+          </el-button>
+        </div>
+
+        <pre v-if="reportExpanded" class="report-text">{{ report.text }}</pre>
+      </template>
+    </section>
+
+    <section class="block">
       <h3 class="block-title">运行环境</h3>
       <el-descriptions :column="1" border size="small" class="info">
         <el-descriptions-item v-for="row in infoRows" :key="row.label" :label="row.label">
@@ -222,5 +318,21 @@ function goSetup(): void {
   margin: 0;
   font-size: 12px;
   color: var(--el-text-color-placeholder);
+  line-height: 1.6;
+}
+
+.report-text {
+  max-height: 420px;
+  overflow: auto;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 6px;
+  background: var(--el-fill-color-lighter);
+  font-family: var(--el-font-family-mono, Consolas, monospace);
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-all;
 }
 </style>

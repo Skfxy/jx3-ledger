@@ -23,6 +23,9 @@ export const IPC = {
   /** 配置：清除游戏目录配置 */
   CONFIG_CLEAR_GAME_DIR: 'config:clear-game-dir',
 
+  /** 报告：生成环境检测报告（只读游戏目录，写到应用自己的 reports 目录） */
+  REPORT_GENERATE: 'report:generate',
+
   /** 窗口：最小化 */
   WINDOW_MINIMIZE: 'window:minimize',
   /** 窗口：最大化 / 还原切换 */
