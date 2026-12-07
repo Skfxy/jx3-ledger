@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import PageShell from '@renderer/components/PageShell.vue'
@@ -18,6 +18,18 @@ const label = ref('正式服')
 const inspection = ref<GameDirInspection | null>(null)
 const picking = ref(false)
 const saving = ref(false)
+
+/**
+ * 已经配过目录时，这一页兼作"重选目录"（横幅上的按钮就落在这里）：
+ * 把现有配置填进来，保存即覆盖；目录已失效的话检查会直接标红，逼着人重选。
+ */
+onMounted(async () => {
+  const dir = appStore.config?.gameDir
+  if (!dir) return
+  selected.value = dir.root
+  label.value = dir.label
+  inspection.value = await appStore.inspectGameDir(dir.root)
+})
 
 const ERROR_TEXT = GAME_DIR_ERROR_TEXT
 

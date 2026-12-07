@@ -97,6 +97,7 @@ describe('config.json 写入', () => {
     expect(reloaded.gameDir?.valid).toBe(true)
     expect(isConfigured(reloaded)).toBe(true)
     expect(summarize(reloaded).collectorState).toBe('idle')
+    expect(summarize(reloaded).missing).toBe(false)
 
     // 落盘是 JSON，不是 JS 字面量
     expect(() => JSON.parse(readFileSync(configFilePath(dir), 'utf-8'))).not.toThrow()
@@ -171,5 +172,25 @@ describe('清除配置', () => {
     expect(readConfig(dir).gameDir).toBeNull()
     expect(readConfigSummary(dir).configured).toBe(false)
     expect(readConfigSummary(dir).collectorState).toBe('unconfigured')
+  })
+})
+
+describe('目录失效标记', () => {
+  it('配置在、复检说不在了 → missing 为真，但 configured 不变', () => {
+    const dir = makeTempDir()
+    setGameDir(dir, { root: 'D:\\游戏\\剑网3', valid: true })
+    const config = readConfig(dir)
+
+    const summary = summarize(config, true)
+
+    expect(summary.missing).toBe(true)
+    expect(summary.configured).toBe(true)
+  })
+
+  it('未配置时复检结果一律忽略，不会凭空冒出示警', () => {
+    const summary = summarize({ version: 2, gameDir: null }, true)
+
+    expect(summary.missing).toBe(false)
+    expect(summary.configured).toBe(false)
   })
 })

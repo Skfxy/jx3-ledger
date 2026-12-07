@@ -49,7 +49,12 @@ export const useAppStore = defineStore('app', () => {
       config.value = await window.electronAPI.config.get()
     } catch (error) {
       console.error('[config] 读取配置摘要失败:', error)
-      config.value = { configured: false, gameDir: null, collectorState: 'unconfigured' }
+      config.value = {
+        configured: false,
+        gameDir: null,
+        collectorState: 'unconfigured',
+        missing: false
+      }
     }
   }
 

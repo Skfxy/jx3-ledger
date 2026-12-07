@@ -123,10 +123,16 @@ function goSetup(): void {
           <el-descriptions-item label="状态">
             <el-tag
               size="small"
-              :type="appStore.config.gameDir.valid ? 'success' : 'warning'"
+              :type="appStore.config.missing ? 'danger' : appStore.config.gameDir.valid ? 'success' : 'warning'"
               effect="plain"
             >
-              {{ appStore.config.gameDir.valid ? '已配置' : '待诊断' }}
+              {{
+                appStore.config.missing
+                  ? '目录已失效'
+                  : appStore.config.gameDir.valid
+                    ? '已配置'
+                    : '待诊断'
+              }}
             </el-tag>
           </el-descriptions-item>
         </el-descriptions>

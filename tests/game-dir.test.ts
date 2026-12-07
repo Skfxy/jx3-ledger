@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { inspectGameDir, locateMyData } from '@main/services/game-dir'
+import { inspectGameDir, isGameDirAlive, locateMyData } from '@main/services/game-dir'
 
 const tempDirs: string[] = []
 
@@ -81,6 +81,30 @@ describe('MY#DATA 定位', () => {
     mkdirs(area, '音乐')
 
     expect(locateMyData(join(area, '电影'))).toBeNull()
+  })
+})
+
+describe('启动复检（只 stat）', () => {
+  it('目录都在时为存活', () => {
+    const root = makeRoot()
+    const dataDir = buildHdTree(root)
+
+    expect(isGameDirAlive({ root, dataDir })).toBe(true)
+  })
+
+  it('根目录被改名后判失效', () => {
+    const root = makeRoot()
+    const dataDir = buildHdTree(root)
+
+    expect(isGameDirAlive({ root: join(root, '不在了'), dataDir })).toBe(false)
+  })
+
+  it('MY#DATA 不在了也判失效（插件被删或换客户端）', () => {
+    const root = makeRoot()
+    const dataDir = buildHdTree(root)
+    rmSync(dataDir, { recursive: true, force: true })
+
+    expect(isGameDirAlive({ root, dataDir })).toBe(false)
   })
 })
 

@@ -279,3 +279,13 @@ function canAccessWrite(path: string): boolean {
     return false
   }
 }
+
+/**
+ * 启动复检：只 stat，不遍历、不解析（E01-S3）。
+ * 目录被改名、移动硬盘被拔、游戏重装都会让它返回 false。
+ */
+export function isGameDirAlive(dir: { root: string; dataDir?: string }): boolean {
+  if (!isDirectory(dir.root)) return false
+  if (dir.dataDir !== undefined && !isDirectory(dir.dataDir)) return false
+  return true
+}

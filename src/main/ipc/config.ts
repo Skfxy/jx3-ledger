@@ -1,13 +1,9 @@
 import { app, dialog, ipcMain } from 'electron'
 import { isAbsolute } from 'node:path'
 import { IPC } from '@shared/ipc-channels'
-import type { GameDirInspection, SaveGameDirResult } from '@shared/types'
-import {
-  clearGameDir,
-  readConfigSummary,
-  setGameDir
-} from '@main/services/app-config'
-import { inspectGameDir } from '@main/services/game-dir'
+import type { ConfigSummary, GameDirInspection, SaveGameDirResult } from '@shared/types'
+import { clearGameDir, readConfig, setGameDir, summarize } from '@main/services/app-config'
+import { inspectGameDir, isGameDirAlive } from '@main/services/game-dir'
 import { initDatabase } from '@main/database/runtime'
 import { getMainWindow } from '@main/window'
 
@@ -21,6 +17,16 @@ import { getMainWindow } from '@main/window'
 
 function baseDir(): string {
   return app.getPath('userData')
+}
+
+/**
+ * 摘要 + 启动复检（E01-S3）：每次取摘要都 stat 一下配置过的目录，
+ * 只 stat 不遍历，成本是两次系统调用；目录没了就让界面挂横幅，但历史账本照旧可看。
+ */
+function currentSummary(): ConfigSummary {
+  const config = readConfig(baseDir())
+  const missing = config.gameDir ? !isGameDirAlive(config.gameDir) : false
+  return summarize(config, missing)
 }
 
 function parseSaveInput(input: unknown): { root: string; label?: string } | null {
@@ -47,7 +53,7 @@ const EMPTY_INSPECTION: GameDirInspection = {
 }
 
 export function registerConfigIpc(): void {
-  ipcMain.handle(IPC.CONFIG_GET, () => readConfigSummary(baseDir()))
+  ipcMain.handle(IPC.CONFIG_GET, () => currentSummary())
 
   ipcMain.handle(IPC.CONFIG_PICK_DIRECTORY, async (): Promise<string | null> => {
     const parent = getMainWindow()
@@ -91,14 +97,14 @@ export function registerConfigIpc(): void {
 
     // 配好目录立刻把库升级成可写，不然用户得重启一次才能开始记账
     initDatabase(true)
-    return { ok: true, summary: readConfigSummary(baseDir()) }
+    return { ok: true, summary: currentSummary() }
   })
 
   ipcMain.handle(IPC.CONFIG_CLEAR_GAME_DIR, (): SaveGameDirResult => {
     const cleared = clearGameDir(baseDir())
     if (!cleared.ok) return cleared
 
-    const summary = readConfigSummary(baseDir())
+    const summary = currentSummary()
     // 清掉目录就退回只读/未创建：不留一个还能写的空库，也别假装还在监听
     initDatabase(summary.configured)
     return { ok: true, summary }

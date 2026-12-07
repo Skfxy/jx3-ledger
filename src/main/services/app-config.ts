@@ -193,13 +193,17 @@ export function isConfigured(config: AppConfig): boolean {
   return config.gameDir !== null
 }
 
-/** 采集层状态：watcher 接入前只有"未配置"和"待机" */
-export function summarize(config: AppConfig): ConfigSummary {
+/**
+ * 采集层状态：watcher 接入前只有"未配置"和"待机"。
+ * `missing` 由调用方 stat 后传入——本模块不碰文件系统之外的事，也不做目录遍历。
+ */
+export function summarize(config: AppConfig, missing = false): ConfigSummary {
   const configured = isConfigured(config)
   return {
     configured,
     gameDir: config.gameDir,
-    collectorState: configured ? 'idle' : 'unconfigured'
+    collectorState: configured ? 'idle' : 'unconfigured',
+    missing: configured && missing
   }
 }
 

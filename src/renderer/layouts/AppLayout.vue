@@ -89,6 +89,14 @@ function goSetup(): void {
           <el-button link type="primary" @click="goSetup">去配置</el-button>
         </div>
 
+        <div v-else-if="appStore.config?.missing" class="banner banner-danger">
+          <el-icon class="banner-icon"><Warning /></el-icon>
+          <span class="banner-text">
+            游戏目录已失效（可能被改名、重装或移动硬盘没插）。历史账本照常可看，重新选一下目录就能继续记账。
+          </span>
+          <el-button link type="danger" @click="goSetup">重选目录</el-button>
+        </div>
+
         <router-view v-slot="{ Component }">
           <transition name="page-fade" mode="out-in">
             <component :is="Component" />
@@ -207,5 +215,14 @@ function goSetup(): void {
   flex: 1;
   font-size: 13px;
   color: var(--el-text-color-regular);
+}
+
+.banner-danger {
+  border-color: var(--el-color-danger-light-5);
+  background: var(--el-color-danger-light-9);
+}
+
+.banner-danger .banner-icon {
+  color: var(--el-color-danger);
 }
 </style>

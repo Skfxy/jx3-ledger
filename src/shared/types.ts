@@ -154,6 +154,11 @@ export interface ConfigSummary {
   configured: boolean
   gameDir: GameDir | null
   collectorState: CollectorState
+  /**
+   * 配置在、但目录已经找不到了（改名 / 拔盘 / 重装）。
+   * 只意味"这个目录不可用"，不影响历史账本的查看与导出。
+   */
+  missing: boolean
 }
 
 /** 保存目录的结果：渲染层只看这两个字段，不需要知道错误码之外的东西 */
