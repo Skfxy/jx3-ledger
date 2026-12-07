@@ -16,6 +16,8 @@ export const IPC = {
   CONFIG_GET: 'config:get',
   /** 配置：弹出系统目录选择框，返回用户选中的路径 */
   CONFIG_PICK_DIRECTORY: 'config:pick-directory',
+  /** 配置：检查一个目录（定位 MY#DATA + 五项校验），不落盘 */
+  CONFIG_INSPECT_DIR: 'config:inspect-dir',
   /** 配置：保存一个游戏目录 */
   CONFIG_SAVE_GAME_DIR: 'config:save-game-dir',
 

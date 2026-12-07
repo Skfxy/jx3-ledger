@@ -142,12 +142,12 @@ export type AddGameDirResult =
 
 /**
  * 追加一个游戏目录。
- * 这里只做"能不能存"的判断（非空、绝对路径、不重复），
- * 目录内容是否真的是剑三游戏目录由 E01-S2 负责，不在 S1 里猜。
+ * 这里只做"能不能存"的判断（非空、绝对路径、不重复）；
+ * 目录内容由 `game-dir.ts` 的检查器给出 dataDir 与 valid，本模块不自己猜。
  */
 export function addGameDir(
   baseDir: string,
-  input: { root: string; label?: string }
+  input: { root: string; label?: string; dataDir?: string; valid?: boolean }
 ): AddGameDirResult {
   const root = input.root.trim()
   if (root.length === 0) return { ok: false, error: 'INVALID_ARGUMENT' }
@@ -167,8 +167,10 @@ export function addGameDir(
   const dir: GameDir = {
     id: randomUUID(),
     root,
+    dataDir: input.dataDir,
     label,
-    valid: true,
+    // valid 从 E01-S2 起表示"五项校验全过"；软性项没过也允许保存，只是标待诊断
+    valid: input.valid ?? true,
     checkedAt: new Date().toISOString()
   }
   const next: AppConfig = { version: CONFIG_VERSION, gameDirs: [...config.gameDirs, dir] }

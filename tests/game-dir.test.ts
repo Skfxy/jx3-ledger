@@ -1,0 +1,163 @@
+import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+
+import { inspectGameDir, locateMyData } from '@main/services/game-dir'
+
+const tempDirs: string[] = []
+
+/** 一份最小但形状正确的插件数据（GBK 下的中文 + Lua 表特征） */
+const LUA_SAMPLE = Buffer.concat([
+  Buffer.from('return { GKP_Map = { szName = "'),
+  Buffer.from([0xd5, 0xfd, 0xca, 0xbd, 0xb7, 0xfe]), // GBK「正式服」的一部分
+  Buffer.from('" }, GKP_Record = {} }')
+])
+
+function makeRoot(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'jx3-ledger-dir-'))
+  tempDirs.push(dir)
+  return dir
+}
+
+function mkdirs(...segments: string[]): string {
+  const path = join(...segments)
+  mkdirSync(path, { recursive: true })
+  return path
+}
+
+/** 造一棵「正式服」形态的目录树，返回 MY#DATA 路径 */
+function buildHdTree(root: string): string {
+  const dataDir = mkdirs(root, 'bin', 'zhcn_hd', 'interface', 'MY#DATA')
+  const gkp = mkdirs(dataDir, '梦江南@柳风骨', 'userdata', 'gkp')
+  writeFileSync(join(gkp, '2026-12-01-21-30.gkp.jx3dat'), LUA_SAMPLE)
+  writeFileSync(join(gkp, 'current.gkp.jx3dat'), LUA_SAMPLE)
+  return dataDir
+}
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+describe('MY#DATA 定位', () => {
+  it('选中 bin 层能定位到 zhcn_hd/interface/MY#DATA', () => {
+    const root = makeRoot()
+    const dataDir = buildHdTree(root)
+
+    expect(locateMyData(join(root, 'bin'))).toBe(dataDir)
+  })
+
+  it('选中 interface 层、MY#DATA 自身、游戏根目录都能命中同一个目录', () => {
+    const root = makeRoot()
+    const dataDir = buildHdTree(root)
+
+    expect(locateMyData(join(root, 'bin', 'zhcn_hd', 'interface'))).toBe(dataDir)
+    expect(locateMyData(dataDir)).toBe(dataDir)
+    expect(locateMyData(root)).toBe(dataDir)
+  })
+
+  it('经典版层级 bin/zhcn/interface 同样认得', () => {
+    const root = makeRoot()
+    const dataDir = mkdirs(root, 'bin', 'zhcn', 'interface', 'MY#DATA')
+
+    expect(locateMyData(join(root, 'bin'))).toBe(dataDir)
+  })
+
+  it('无关目录返回 null', () => {
+    const root = makeRoot()
+    // 多套一层，避免"向上两层"探到系统临时目录里的其他数据
+    const area = mkdirs(root, '某盘')
+    mkdirs(area, '电影')
+    mkdirs(area, '音乐')
+
+    expect(locateMyData(join(area, '电影'))).toBeNull()
+  })
+})
+
+describe('五项校验', () => {
+  it('正常目录五项全过，回显角色数与记录数', () => {
+    const root = makeRoot()
+    const dataDir = buildHdTree(root)
+
+    const result = inspectGameDir(join(root, 'bin'))
+
+    expect(result.dataDir).toBe(dataDir)
+    expect(result.characterCount).toBe(1)
+    // current.gkp.jx3dat 不算"一场记录"，只算归档
+    expect(result.recordCount).toBe(1)
+    expect(result.canSave).toBe(true)
+    expect(result.checks).toHaveLength(5)
+    expect(result.checks.every((check) => check.passed)).toBe(true)
+    expect(result.message).toContain('已定位到')
+    expect(result.message).toContain('1 个角色')
+  })
+
+  it('无关目录硬性失败，且给出"请选择包含 bin 的那一层"', () => {
+    const root = makeRoot()
+    const area = mkdirs(root, '某盘')
+    const movieDir = mkdirs(area, '电影')
+
+    const result = inspectGameDir(movieDir)
+
+    expect(result.canSave).toBe(false)
+    expect(result.dataDir).toBeNull()
+    const myData = result.checks.find((check) => check.id === 'my-data')
+    expect(myData?.passed).toBe(false)
+    expect(myData?.message).toContain('请选择包含 bin 的那一层')
+    expect(result.message).toBe(myData?.message)
+  })
+
+  it('刚装插件、还没打过本：硬性全过，软性项没过，仍可保存', () => {
+    const root = makeRoot()
+    const dataDir = mkdirs(root, 'bin', 'zhcn', 'interface', 'MY#DATA')
+    mkdirs(dataDir, '梦江南@柳风骨', 'userdata', 'gkp')
+
+    const result = inspectGameDir(root)
+
+    expect(result.canSave).toBe(true)
+    expect(result.recordCount).toBe(0)
+    const sample = result.checks.find((check) => check.id === 'sample-parse')
+    expect(sample?.level).toBe('soft')
+    expect(sample?.passed).toBe(false)
+    expect(result.checks.some((check) => !check.passed)).toBe(true)
+  })
+
+  it('目录不存在：硬性失败并说明无访问权限', () => {
+    const root = makeRoot()
+    const area = mkdirs(root, '某盘')
+
+    const result = inspectGameDir(join(area, '不存在的目录'))
+
+    expect(result.canSave).toBe(false)
+    const readable = result.checks.find((check) => check.id === 'readable')
+    expect(readable?.passed).toBe(false)
+    expect(readable?.message).toContain('不存在')
+  })
+
+  it('检查过程只读：记录文件的内容与 mtime 不变', () => {
+    const root = makeRoot()
+    const dataDir = buildHdTree(root)
+    const sample = join(dataDir, '梦江南@柳风骨', 'userdata', 'gkp', '2026-12-01-21-30.gkp.jx3dat')
+    const before = statSync(sample)
+
+    inspectGameDir(join(root, 'bin'))
+
+    const after = statSync(sample)
+    expect(after.mtimeMs).toBe(before.mtimeMs)
+    expect(after.size).toBe(before.size)
+  })
+
+  it('半写/空文件不算可解析样本，但目录仍可保存', () => {
+    const root = makeRoot()
+    const dataDir = mkdirs(root, 'bin', 'zhcn_hd', 'interface', 'MY#DATA')
+    const gkp = mkdirs(dataDir, '角色', 'userdata', 'gkp')
+    writeFileSync(join(gkp, '2026-12-01-21-30.gkp.jx3dat'), Buffer.alloc(0))
+
+    const result = inspectGameDir(root)
+
+    expect(result.canSave).toBe(true)
+    expect(result.checks.find((check) => check.id === 'sample-parse')?.passed).toBe(false)
+  })
+})

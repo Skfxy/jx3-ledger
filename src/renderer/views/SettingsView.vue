@@ -81,6 +81,9 @@ function goSetup(): void {
       >
         <el-table-column prop="label" label="名称" width="120" />
         <el-table-column prop="root" label="目录" show-overflow-tooltip />
+        <el-table-column label="MY#DATA" width="240" show-overflow-tooltip>
+          <template #default="{ row }">{{ row.dataDir ?? '未定位' }}</template>
+        </el-table-column>
         <el-table-column label="状态" width="100">
           <template #default="{ row }">
             <el-tag size="small" :type="row.valid ? 'success' : 'warning'" effect="plain">
@@ -91,7 +94,7 @@ function goSetup(): void {
       </el-table>
 
       <p class="note">
-        目录的定位与五项校验在 E01-S2 接入；在那之前这里只记录你选过的路径，不做探测。
+        目录检查只读不写：定位 MY#DATA、看角色目录与记录文件是否齐；只有软性项没过时标「待诊断」，仍可正常保存。
       </p>
     </section>
 

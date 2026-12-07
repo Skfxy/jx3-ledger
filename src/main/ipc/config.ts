@@ -1,15 +1,18 @@
 import { app, dialog, ipcMain } from 'electron'
+import { isAbsolute } from 'node:path'
 import { IPC } from '@shared/ipc-channels'
-import type { SaveGameDirResult } from '@shared/types'
+import type { GameDirInspection, SaveGameDirResult } from '@shared/types'
 import { addGameDir, readConfigSummary } from '@main/services/app-config'
+import { inspectGameDir } from '@main/services/game-dir'
 import { initDatabase } from '@main/database/runtime'
 import { getMainWindow } from '@main/window'
 
 /**
  * 配置域 IPC。
  *
- * 渲染层拿不到路径写权限，只能：读摘要、请主进程弹系统目录框、把选中的路径交回来保存。
- * 入参一律按不可信处理——渲染进程理论上可能被注入，不能假定它传来的是合法对象。
+ * 渲染层拿不到路径写权限，只能：读摘要、请主进程弹系统目录框、请主进程检查目录、把结果交回来保存。
+ * 入参一律按不可信处理——渲染进程理论上可能被注入，不能假定它传来的是合法对象；
+ * 保存时更不信它传来的"校验通过"，自己在主进程里重查一遍。
  */
 
 function baseDir(): string {
@@ -22,6 +25,21 @@ function parseSaveInput(input: unknown): { root: string; label?: string } | null
   if (typeof record.root !== 'string') return null
   const label = typeof record.label === 'string' ? record.label : undefined
   return { root: record.root, label }
+}
+
+function parsePath(input: unknown): string | null {
+  if (typeof input !== 'string') return null
+  const path = input.trim()
+  return path.length > 0 ? path : null
+}
+
+const EMPTY_INSPECTION: GameDirInspection = {
+  dataDir: null,
+  characterCount: 0,
+  recordCount: 0,
+  checks: [],
+  canSave: false,
+  message: '目录不能为空'
 }
 
 export function registerConfigIpc(): void {
@@ -41,11 +59,30 @@ export function registerConfigIpc(): void {
     return result.filePaths[0] ?? null
   })
 
+  ipcMain.handle(IPC.CONFIG_INSPECT_DIR, (_event, input: unknown): GameDirInspection => {
+    const path = parsePath(input)
+    if (!path) return EMPTY_INSPECTION
+    return inspectGameDir(path)
+  })
+
   ipcMain.handle(IPC.CONFIG_SAVE_GAME_DIR, (_event, input: unknown): SaveGameDirResult => {
     const parsed = parseSaveInput(input)
     if (!parsed) return { ok: false, error: 'INVALID_ARGUMENT' }
 
-    const saved = addGameDir(baseDir(), parsed)
+    const root = parsed.root.trim()
+    if (!isAbsolute(root)) return { ok: false, error: 'NOT_ABSOLUTE_PATH' }
+
+    // 落盘前重查一遍：渲染层说"通过"不算通过
+    const inspection = inspectGameDir(root)
+    if (!inspection.canSave) return { ok: false, error: 'VALIDATION_FAILED' }
+
+    const saved = addGameDir(baseDir(), {
+      root,
+      label: parsed.label,
+      dataDir: inspection.dataDir ?? undefined,
+      // 五项全过才算"已配置"，任一软性项没过就是"待诊断"
+      valid: inspection.checks.every((check) => check.passed)
+    })
     if (!saved.ok) return saved
 
     // 配好目录立刻把库升级成可写，不然用户得重启一次才能开始记账

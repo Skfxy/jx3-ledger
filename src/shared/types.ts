@@ -164,7 +164,45 @@ export type SaveGameDirError =
   | 'INVALID_ARGUMENT'
   | 'NOT_ABSOLUTE_PATH'
   | 'DUPLICATE_ROOT'
+  | 'VALIDATION_FAILED'
   | 'WRITE_FAILED'
+
+/** 校验项级别：硬性失败不许保存，软性失败只标"待诊断" */
+export type CheckLevel = 'hard' | 'soft'
+
+/** 五项校验的稳定 id，UI 与测试都按它断言，不依赖顺序 */
+export type GameDirCheckId =
+  | 'readable'
+  | 'my-data'
+  | 'character-data'
+  | 'sample-parse'
+  | 'tree-writable'
+
+/** 一条校验结论 */
+export interface GameDirCheck {
+  id: GameDirCheckId
+  level: CheckLevel
+  /** 给人看的一句话标题，UI 不自己拼 */
+  label: string
+  passed: boolean
+  /** 未通过时的原因；通过时留空 */
+  message?: string
+}
+
+/** 一次目录检查的完整结论，定位结果与五项校验都在里面 */
+export interface GameDirInspection {
+  /** 定位到的 MY#DATA；没定位到为 null */
+  dataDir: string | null
+  /** MY#DATA 下的角色目录数 */
+  characterCount: number
+  /** 各角色 userdata/gkp 下的 .jx3dat 文件数 */
+  recordCount: number
+  checks: GameDirCheck[]
+  /** 硬性项全过才允许保存 */
+  canSave: boolean
+  /** 展示用结论：成功时是"已定位到 …"，失败时是第一处失败原因 */
+  message: string
+}
 
 /**
  * 数据库状态：

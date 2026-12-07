@@ -1,6 +1,12 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import type { AppInfo, CollectorState, ConfigSummary, SaveGameDirResult } from '@shared/types'
+import type {
+  AppInfo,
+  CollectorState,
+  ConfigSummary,
+  GameDirInspection,
+  SaveGameDirResult
+} from '@shared/types'
 
 /**
  * 应用级状态。
@@ -51,6 +57,11 @@ export const useAppStore = defineStore('app', () => {
     return window.electronAPI.config.pickDirectory()
   }
 
+  /** 检查目录（定位 MY#DATA + 五项校验）。失败不抛给组件，向导那边按"检查失败"展示 */
+  async function inspectGameDir(target: string): Promise<GameDirInspection> {
+    return window.electronAPI.config.inspectDir(target)
+  }
+
   /** 保存目录；成功后顺手刷新应用信息，页面无需重启 */
   async function saveGameDir(input: { root: string; label?: string }): Promise<SaveGameDirResult> {
     const result = await window.electronAPI.config.saveGameDir(input)
@@ -76,6 +87,7 @@ export const useAppStore = defineStore('app', () => {
     loadAppInfo,
     loadConfig,
     pickGameDir,
+    inspectGameDir,
     saveGameDir,
     cancelWizard
   }
