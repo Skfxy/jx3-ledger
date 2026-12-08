@@ -41,3 +41,6 @@ Thumbs.db
 /codegraph.json
 /opencode.json
 # harness:ignore:end
+
+# Claude Code 技能副本（skills CLI 生成，统一入口 .agents/skills）
+/.claude/
