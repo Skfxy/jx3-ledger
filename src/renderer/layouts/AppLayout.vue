@@ -55,6 +55,7 @@ function goSetup(): void {
         :default-active="activeMenu"
         :collapse="appStore.sidebarCollapsed"
         :collapse-transition="false"
+        :class="{ 'is-collapsed': appStore.sidebarCollapsed }"
         router
         class="menu"
       >
@@ -98,9 +99,7 @@ function goSetup(): void {
         </div>
 
         <router-view v-slot="{ Component }">
-          <transition name="page-fade" mode="out-in">
-            <component :is="Component" />
-          </transition>
+          <component :is="Component" />
         </router-view>
       </el-main>
     </el-container>
@@ -117,7 +116,8 @@ function goSetup(): void {
   flex-direction: column;
   border-right: 1px solid var(--el-border-color-light);
   background: var(--el-bg-color);
-  transition: width 0.18s ease;
+  /* 折叠是每天十几次的动作，够快就行，别做成"表演" */
+  transition: width 120ms var(--ease-out);
   overflow: hidden;
 }
 
@@ -155,6 +155,41 @@ function goSetup(): void {
   border-right: none;
   flex: 1;
   overflow-y: auto;
+}
+
+/* 展开态才做圆角胶囊，折叠态保持 EP 原始布局，免得 64px 宽度里挤成一团 */
+.menu:not(.is-collapsed) :deep(.el-menu-item) {
+  position: relative;
+  height: 40px;
+  margin: 2px 8px;
+  border-radius: 6px;
+  transition:
+    background-color var(--dur-fast) ease,
+    color var(--dur-fast) ease;
+}
+
+.menu:not(.is-collapsed) :deep(.el-menu-item:hover) {
+  background: var(--el-fill-color-light);
+}
+
+.menu:not(.is-collapsed) :deep(.el-menu-item.is-active) {
+  background: var(--el-color-primary-light-9);
+  font-weight: 600;
+}
+
+/* 当前页指示条：从中间长出来，比整块高亮更安静 */
+.menu:not(.is-collapsed) :deep(.el-menu-item.is-active)::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 3px;
+  height: 16px;
+  margin-top: -8px;
+  border-radius: 0 2px 2px 0;
+  background: var(--el-color-primary);
+  transform: scaleY(1);
+  transition: transform var(--dur-base) var(--ease-out);
 }
 
 .aside-footer {
@@ -204,6 +239,17 @@ function goSetup(): void {
   border: 1px solid var(--el-color-warning-light-5);
   border-radius: 6px;
   background: var(--el-color-warning-light-9);
+  /* 横幅是"突然出现"的，给它一个短促的下落，避免生硬地顶开内容 */
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity var(--dur-base) var(--ease-out),
+    transform var(--dur-base) var(--ease-out);
+
+  @starting-style {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
 }
 
 .banner-icon {

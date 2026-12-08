@@ -2,6 +2,19 @@
   box-sizing: border-box;
 }
 
+:root {
+  /* 动效令牌：Element Plus 自带缓动太软，UI 需要"起步快"的曲线 */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --dur-press: 140ms;
+  --dur-fast: 160ms;
+  --dur-base: 200ms;
+
+  /* 比默认 4px 略圆，桌面控件看起来不那么"刀切" */
+  --el-border-radius-base: 6px;
+  --el-border-radius-small: 5px;
+}
+
 html,
 body,
 #app {
@@ -20,6 +33,8 @@ body {
   /* 桌面端禁用整页文本选中，避免拖动时选中一大片 */
   user-select: none;
   overflow: hidden;
+  /* 字体渲染：Windows 上不开这个，中文小字号会发虚 */
+  -webkit-font-smoothing: antialiased;
 }
 
 /* 可复制的区域显式放开 */
@@ -29,26 +44,66 @@ textarea {
   user-select: text;
 }
 
+/* 按钮按下必须立刻有反应：EP 默认只在颜色上变化，手感偏"木" */
+.el-button {
+  transition:
+    transform var(--dur-press) var(--ease-out),
+    background-color var(--dur-fast) ease,
+    border-color var(--dur-fast) ease,
+    color var(--dur-fast) ease;
+}
+
+.el-button:active {
+  transform: scale(0.97);
+}
+
+.el-button.is-text:active,
+.el-button.is-link:active {
+  transform: scale(0.95);
+}
+
+/* 键盘焦点：只在键盘操作时出现，鼠标点击不闪边框 */
+:focus-visible {
+  outline: 2px solid var(--el-color-primary);
+  outline-offset: 2px;
+}
+
+/* 数字等宽：金额列纵向扫读时不左右跳 */
+.el-table,
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 滚动条：细、圆、悬停加深；整块 10px 里 3px 透明边距让它看起来是 4px */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 10px;
+  height: 10px;
 }
 
 ::-webkit-scrollbar-thumb {
+  background: var(--el-border-color);
+  background-clip: content-box;
+  border: 3px solid transparent;
+  border-radius: 6px;
+  transition: background-color var(--dur-fast) ease;
+}
+
+::-webkit-scrollbar-thumb:hover {
   background: var(--el-border-color-darker);
-  border-radius: 4px;
+  background-clip: content-box;
 }
 
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 
-.page-fade-enter-active,
-.page-fade-leave-active {
-  transition: opacity 0.16s ease;
-}
-
-.page-fade-enter-from,
-.page-fade-leave-to {
-  opacity: 0;
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

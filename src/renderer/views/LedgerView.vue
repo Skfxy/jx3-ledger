@@ -217,9 +217,13 @@ const emptyText = computed(() => {
           </template>
         </el-table-column>
 
-        <el-table-column label="来源" width="82" align="center">
+        <el-table-column label="来源" width="86" align="center">
           <template #default="{ row }">
-            <span class="source">{{ row.source === 'auto' ? '自动' : '手动' }}</span>
+            <el-tooltip :content="row.source === 'auto' ? '自动记账' : '手动记账'" placement="top">
+              <el-icon class="source-icon" :class="row.source">
+                <component :is="row.source === 'auto' ? 'MagicStick' : 'EditPen'" />
+              </el-icon>
+            </el-tooltip>
           </template>
         </el-table-column>
 
@@ -272,16 +276,18 @@ const emptyText = computed(() => {
 
 .stats {
   display: flex;
-  gap: 24px;
-  padding: 10px 14px;
-  border-radius: 6px;
-  background: var(--el-fill-color-lighter);
+  gap: 12px;
 }
 
 .stat {
+  flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
+  padding: 10px 14px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 8px;
+  background: var(--el-bg-color);
 }
 
 .stat-label {
@@ -290,14 +296,25 @@ const emptyText = computed(() => {
 }
 
 .stat-value {
-  font-size: 15px;
+  font-size: 18px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+  letter-spacing: -0.2px;
 }
 
 .table {
   flex: 1;
   min-height: 0;
+}
+
+/* 行悬停只改背景，且给一个很短的过渡，扫列表时不闪 */
+.table :deep(.el-table__row) {
+  transition: background-color 120ms ease;
+}
+
+.table :deep(th.el-table__cell) {
+  font-weight: 600;
+  background: var(--el-fill-color-lighter);
 }
 
 .mono {
@@ -313,10 +330,10 @@ const emptyText = computed(() => {
 .xinfa-icon {
   width: 26px;
   height: 26px;
-  border-radius: 4px;
+  border-radius: 5px;
   flex: none;
-  /* 原图就是 48px，放大一点点用高频采样，边缘更干净 */
-  image-rendering: auto;
+  /* 原图 48px，缩到 26px 后加一圈内描边，浅色背景下轮廓不糊 */
+  box-shadow: inset 0 0 0 1px var(--el-border-color-lighter);
 }
 
 .school-dot {
@@ -369,9 +386,17 @@ const emptyText = computed(() => {
   color: var(--el-text-color-secondary);
 }
 
-.source {
-  font-size: 12px;
+.source-icon {
+  font-size: 15px;
   color: var(--el-text-color-secondary);
+}
+
+.source-icon.auto {
+  color: var(--el-color-primary);
+}
+
+.source-icon.manual {
+  color: var(--el-color-warning);
 }
 
 .net {
