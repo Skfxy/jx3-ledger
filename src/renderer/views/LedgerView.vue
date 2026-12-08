@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import dayjs from 'dayjs'
 import PageShell from '@renderer/components/PageShell.vue'
 import { useAppStore } from '@renderer/stores/app'
@@ -8,6 +9,7 @@ import type { LedgerRow } from '@renderer/mocks/ledger-mock'
 import { xinfaVisual } from '@renderer/utils/xinfa-icons'
 
 const appStore = useAppStore()
+const router = useRouter()
 
 /**
  * 示例数据只在开发模式里默认打开：打包给测试者时账本必须是空的，
@@ -76,10 +78,14 @@ function visualOf(row: LedgerRow): ReturnType<typeof xinfaVisual> {
 }
 
 const emptyText = computed(() => {
-  if (!appStore.configured) return '未配置游戏目录，暂时不会记录任何场次'
-  if (appStore.config?.missing) return '游戏目录已失效，重选目录后才会继续记账（历史记录不受影响）'
-  return '还没有账本记录，打一场副本就会自动出现'
+  if (!appStore.configured) return '这台机器还没告诉工具游戏装在哪，所以目前不会记录任何场次。'
+  if (appStore.config?.missing) return '游戏目录已失效，重选目录后会继续记账，历史记录不受影响。'
+  return '配置好了，打一场副本就会自动出现。'
 })
+
+function goSetup(): void {
+  void router.push('/setup')
+}
 </script>
 
 <template>
@@ -211,9 +217,11 @@ const emptyText = computed(() => {
 
         <el-table-column label="状态" width="92" align="center">
           <template #default="{ row }">
-            <el-tag size="small" :type="statusOf(row.status).type" effect="plain">
+            <!-- 九行全是绿标签太吵，常态（已确认）只留一个小圆点 -->
+            <span class="status">
+              <i class="status-dot" :class="row.status" />
               {{ statusOf(row.status).label }}
-            </el-tag>
+            </span>
           </template>
         </el-table-column>
 
@@ -241,9 +249,38 @@ const emptyText = computed(() => {
     </div>
 
     <template v-else>
-      <el-empty :description="emptyText" :image-size="96">
-        <el-button v-if="isDev" size="small" @click="showMock = true">看示例数据</el-button>
-      </el-empty>
+      <!-- 空态就是新手引导：别让人对着一个空表格猜下一步干什么 -->
+      <div class="empty">
+        <p class="empty-title">还没有账本记录</p>
+        <p class="empty-desc">{{ emptyText }}</p>
+
+        <ol class="empty-steps">
+          <li class="empty-step">
+            <span class="step-index">1</span>
+            <div class="step-text">
+              <span class="step-title">选一次游戏目录</span>
+              <span class="step-desc">指向剑网三安装位置，工具只读，不改游戏文件</span>
+            </div>
+          </li>
+          <li class="empty-step">
+            <span class="step-index">2</span>
+            <div class="step-text">
+              <span class="step-title">正常打完一场副本</span>
+              <span class="step-desc">游戏写入金团记录时，工具自动收下来</span>
+            </div>
+          </li>
+          <li class="empty-step">
+            <span class="step-index">3</span>
+            <div class="step-text">
+              <span class="step-title">回来核对金额</span>
+              <span class="step-desc">收入、花费、净额都能手动修正</span>
+            </div>
+          </li>
+        </ol>
+
+        <el-button type="primary" @click="goSetup">去配置游戏目录</el-button>
+        <el-button v-if="isDev" link type="info" @click="showMock = true">看示例数据</el-button>
+      </div>
     </template>
   </PageShell>
 </template>
@@ -254,6 +291,83 @@ const emptyText = computed(() => {
   flex-direction: column;
   gap: 12px;
   height: 100%;
+}
+
+.empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 40px 24px 56px;
+  /* 外层 PageShell 已经是白卡片，这里不再套第二层边框 */
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  text-align: center;
+}
+
+.empty-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.empty-desc {
+  margin: 0 0 14px;
+  max-width: 420px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--el-text-color-secondary);
+}
+
+.empty-steps {
+  margin: 0 0 18px;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: left;
+}
+
+.empty-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.step-index {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  border-radius: 50%;
+  background: var(--el-color-primary-light-9);
+  color: var(--el-color-primary);
+  font-size: 11px;
+  font-weight: 600;
+  flex: none;
+}
+
+.step-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.step-title {
+  font-size: 13px;
+  color: var(--el-text-color-primary);
+}
+
+.step-desc {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--el-text-color-secondary);
 }
 
 .toolbar {
@@ -397,6 +511,33 @@ const emptyText = computed(() => {
 
 .source-icon.manual {
   color: var(--el-color-warning);
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--el-text-color-regular);
+}
+
+.status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.status-dot.confirmed {
+  background: var(--el-color-success);
+}
+
+.status-dot.draft {
+  background: var(--el-color-info);
+}
+
+.status-dot.excluded {
+  background: var(--el-color-danger);
 }
 
 .net {

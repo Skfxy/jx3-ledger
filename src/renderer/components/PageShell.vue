@@ -64,6 +64,9 @@ defineProps<Props>()
 .page-body {
   flex: 1;
   min-height: 240px;
+  /* 让子页面能自己撑满（账本表格、空态引导都靠这条对齐高度） */
+  display: flex;
+  flex-direction: column;
   padding: 16px;
   border: 1px solid var(--el-border-color-lighter);
   border-radius: 8px;
