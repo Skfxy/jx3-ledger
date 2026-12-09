@@ -147,6 +147,30 @@ describe('监听与快照', () => {
     expect(watcher.stats.skipped).toBe(1)
   })
 
+  it('账号层多一层的结构（UID@客户端/角色）也能挂上监听', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'jx3-watch-nested-'))
+    const dataDir = join(root, 'MY#DATA')
+    const gkpDir = join(dataDir, '198158383609986661@zhcn_hd', '素霏', 'userdata', 'gkp')
+    mkdirSync(gkpDir, { recursive: true })
+    const box: Sandbox = {
+      root,
+      dataDir,
+      gkpDir,
+      tmpDir: join(root, 'app-tmp'),
+      sourcesDir: join(root, 'app-sources')
+    }
+    sandboxes.push(box)
+
+    const recorder: Recorder = { snapshots: [], skips: [], errors: [] }
+    const watcher = makeWatcher(box, recorder)
+    watcher.start(dataDir)
+
+    writeFileSync(join(gkpDir, '2026-12-07-20-43-37_25人英雄洛阳之战.gkp.jx3dat'), PAYLOAD)
+    await waitFor(() => recorder.snapshots.length > 0)
+
+    expect(recorder.snapshots[0]?.character).toBe('198158383609986661@zhcn_hd/素霏')
+  })
+
   it('stop 之后不再产生快照', async () => {
     const box = makeSandbox()
     const recorder: Recorder = { snapshots: [], skips: [], errors: [] }

@@ -1,7 +1,7 @@
 import { app, ipcMain } from 'electron'
 import { IPC } from '@shared/ipc-channels'
 import type { EnvReportResult } from '@shared/types'
-import { readConfig } from '@main/services/app-config'
+import { readConfig, summarize } from '@main/services/app-config'
 import { buildEnvReport, saveEnvReport } from '@main/services/env-report'
 import { locateMyData } from '@main/services/game-dir'
 import { logError } from '@main/services/logger'
@@ -28,7 +28,11 @@ export function registerReportIpc(): void {
         root: dir.root,
         dataDir,
         appVersion: app.getVersion(),
-        now
+        now,
+        // 报告第【1】节带上应用数据目录与采集状态：
+        // 用户第一次找不到 logs/tmp 就是吃了"只写文档没写进报告"的亏
+        appDataDir: app.getPath('userData'),
+        collectorState: summarize(config).collectorState
       })
       const path = saveEnvReport(app.getPath('userData'), report.text, now)
       return {

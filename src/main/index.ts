@@ -8,6 +8,7 @@ import { readConfig, summarize } from '@main/services/app-config'
 import { collector } from '@main/services/collector'
 import { locateMyData } from '@main/services/game-dir'
 import { initLogger, logError } from '@main/services/logger'
+import { ensureDataDirs } from '@main/services/storage-dirs'
 
 // userData 目录必须显式钉死：dev 模式下 app.getName() 是 "Electron"，
 // 打包后才是产品名，不钉就会出现「同一个用户两套账本库」。
@@ -17,6 +18,12 @@ app.setPath('userData', join(app.getPath('appData'), 'jx3-ledger'))
 
 // 日志目录要第一时间就绪：后面任何一步炸了，都得有地方落盘
 initLogger(app.getPath('userData'))
+
+// logs / reports / tmp / sources 一次建全：目录不存在会让用户以为程序没在工作
+const dataDirs = ensureDataDirs(app.getPath('userData'))
+for (const item of dataDirs.failed) {
+  logError('storage-dirs', new Error(`创建 ${item.name} 目录失败：${item.error}`))
+}
 
 process.on('uncaughtException', (error) => {
   logError('main-uncaught', error)

@@ -192,4 +192,24 @@ describe('五项校验', () => {
     expect(result.canSave).toBe(true)
     expect(result.checks.find((check) => check.id === 'sample-parse')?.passed).toBe(false)
   })
+
+  it('账号层多一层的结构（UID@客户端/角色/userdata/gkp）也认', () => {
+    const root = makeRoot()
+    const dataDir = mkdirs(root, 'bin', 'zhcn_hd', 'interface', 'MY#DATA')
+    // 真机报告里的形态：账号层目录带客户端后缀，角色名在它下一层
+    const gkp = mkdirs(dataDir, '198158383609986661@zhcn_hd', '素霏', 'userdata', 'gkp')
+    writeFileSync(join(gkp, '2026-12-07-20-43-37_25人英雄洛阳之战.gkp.jx3dat'), LUA_SAMPLE)
+    writeFileSync(join(gkp, 'current.gkp.jx3dat'), LUA_SAMPLE)
+    // 同层的「区服@客户端」目录没有 userdata/gkp，不该被算成角色数据目录
+    mkdirs(dataDir, '#电信区_梦江南@zhcn_hd', 'userdata')
+
+    const result = inspectGameDir(join(root, 'bin'))
+
+    expect(result.dataDir).toBe(dataDir)
+    expect(result.characterCount).toBe(1)
+    expect(result.recordCount).toBe(1)
+    expect(result.canSave).toBe(true)
+    expect(result.message).toContain('1 个角色数据目录')
+    expect(result.checks.find((check) => check.id === 'character-data')?.passed).toBe(true)
+  })
 })

@@ -1,6 +1,6 @@
 import { accessSync, constants, readdirSync, readFileSync, statSync } from 'node:fs'
 import type { Dirent } from 'node:fs'
-import { basename, dirname, join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { GKP_CURRENT_FILE, GKP_SUBDIR, MY_DATA_DIR_NAME } from '@shared/constants'
 import type { CheckLevel, GameDirCheck, GameDirCheckId, GameDirInspection } from '@shared/types'
 
@@ -145,19 +145,70 @@ export function listCharacterDirs(dataDir: string): string[] {
     .sort((a, b) => a.localeCompare(b, 'zh-CN'))
 }
 
-function gkpDirOf(dataDir: string, character: string): string {
-  return join(dataDir, character, ...GKP_SEGMENTS)
+/** 目录里的一层子目录名，按名字排序 */
+function listSubdirs(dir: string, limit: number): string[] {
+  return safeReadDir(dir)
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort((a, b) => a.localeCompare(b, 'zh-CN'))
+    .slice(0, limit)
 }
 
-/** 各角色 gkp 目录下的 .jx3dat 文件（含 current 与归档） */
-function listRecordFiles(dataDir: string): string[] {
-  const files: string[] = []
-  for (const character of listCharacterDirs(dataDir)) {
-    const gkpDir = gkpDirOf(dataDir, character)
-    if (!isDirectory(gkpDir)) continue
+/** 单个账号层目录下最多下钻多少个子目录，防止异常目录把扫描拖长 */
+const NESTED_SCAN_LIMIT = 200
+
+/** 一个真正存放记录的角色数据目录 */
+export interface CharDataDir {
+  /** 相对 MY#DATA 的路径，如 `198158383609986661@zhcn_hd/素霏` */
+  label: string
+  /** 该目录的绝对路径（其下就是 userdata/gkp） */
+  path: string
+}
+
+/**
+ * 找出所有"其下有 userdata/gkp"的目录。
+ *
+ * 旧实现只认 MY#DATA 的直接子目录 `<角色>/userdata/gkp`，但真机报告显示
+ * 真实结构有两种并存：`<区服>@<客户端>/userdata/gkp` 与
+ * `<UID>@<客户端>/<角色名>/userdata/gkp`（账号层多一层）。
+ * 这里不猜命名规则，只认"这个目录里确实有 userdata/gkp"这个事实，一层不够就再看一层。
+ */
+export function listCharDataDirs(dataDir: string): CharDataDir[] {
+  const result: CharDataDir[] = []
+
+  for (const level1 of listCharacterDirs(dataDir)) {
+    const first = join(dataDir, level1)
+    if (isDirectory(join(first, ...GKP_SEGMENTS))) {
+      result.push({ label: level1, path: first })
+      continue
+    }
+
+    for (const level2 of listSubdirs(first, NESTED_SCAN_LIMIT)) {
+      const second = join(first, level2)
+      if (isDirectory(join(second, ...GKP_SEGMENTS))) {
+        result.push({ label: `${level1}/${level2}`, path: second })
+      }
+    }
+  }
+
+  return result
+}
+
+/** userdata/gkp 下的一份记录文件，带上它属于哪个角色目录 */
+export interface GkpFile {
+  owner: string
+  name: string
+  path: string
+}
+
+/** 所有角色目录下的 .jx3dat（含 current 与归档） */
+export function collectGkpFiles(dataDir: string): GkpFile[] {
+  const files: GkpFile[] = []
+  for (const dir of listCharDataDirs(dataDir)) {
+    const gkpDir = join(dir.path, ...GKP_SEGMENTS)
     for (const entry of safeReadDir(gkpDir)) {
       if (entry.isFile() && entry.name.toLowerCase().endsWith('.jx3dat')) {
-        files.push(join(gkpDir, entry.name))
+        files.push({ owner: dir.label, name: entry.name, path: join(gkpDir, entry.name) })
       }
     }
   }
@@ -203,14 +254,11 @@ export function inspectGameDir(root: string): GameDirInspection {
   const dataDir = locateMyData(target)
 
   const readable = isReadableDir(target)
-  const characterDirs = dataDir ? listCharacterDirs(dataDir) : []
-  const charactersWithGkp = dataDir
-    ? characterDirs.filter((name) => isDirectory(gkpDirOf(dataDir, name)))
-    : []
-  const recordFiles = dataDir ? listRecordFiles(dataDir) : []
+  const charDataDirs = dataDir ? listCharDataDirs(dataDir) : []
+  const recordFiles = dataDir ? collectGkpFiles(dataDir) : []
   // 进行中的 current 不算"一场记录"，只拿来当"能不能读"的样本
-  const archiveCount = recordFiles.filter((file) => basename(file) !== GKP_CURRENT_FILE).length
-  const sample = recordFiles.find((file) => looksLikeLuaTable(file))
+  const archiveCount = recordFiles.filter((file) => file.name !== GKP_CURRENT_FILE).length
+  const sample = recordFiles.find((file) => looksLikeLuaTable(file.path))
   const treeWritable = dataDir ? canAccessWrite(dataDir) : false
 
   const checks: GameDirCheck[] = [
@@ -232,7 +280,7 @@ export function inspectGameDir(root: string): GameDirInspection {
       'character-data',
       'hard',
       `至少一个角色目录含 ${GKP_SUBDIR}`,
-      charactersWithGkp.length > 0,
+      charDataDirs.length > 0,
       '没找到茗伊插件数据，请确认已安装茗伊插件并至少登录过一次游戏'
     ),
     buildCheck(
@@ -242,7 +290,7 @@ export function inspectGameDir(root: string): GameDirInspection {
       sample !== undefined,
       recordFiles.length === 0
         ? '数据目录里还没有记录文件，打过一场本之后才会有'
-        : '找到数据文件但读不出 Lua 表结构'
+        : '找到数据文件但读不出 Lua 表结构（current 多为二进制状态，归档才可能可读）'
     ),
     buildCheck(
       'tree-writable',
@@ -257,12 +305,12 @@ export function inspectGameDir(root: string): GameDirInspection {
   const failed = checks.find((check) => !check.passed)
 
   const message = canSave
-    ? `已定位到 ${dataDir}，找到 ${characterDirs.length} 个角色、${archiveCount} 个金团记录`
+    ? `已定位到 ${dataDir}，找到 ${charDataDirs.length} 个角色数据目录、${archiveCount} 份金团记录`
     : (failed?.message ?? '目录检查未通过')
 
   return {
     dataDir,
-    characterCount: characterDirs.length,
+    characterCount: charDataDirs.length,
     recordCount: archiveCount,
     checks,
     canSave,

@@ -90,6 +90,37 @@ async function copyLogDir(): Promise<void> {
   }
 }
 
+/**
+ * 数据目录：真机测试的头号困惑是「在安装目录里找不到 tmp / sources / logs」。
+ * 与其在文档里解释，不如把路径和入口摆到界面上。
+ */
+const dataDirPath = computed(() => appStore.appInfo?.userDataPath ?? null)
+
+const subdirRows = [
+  { name: 'logs\\', desc: '错误日志，按天一个文件，保留 14 天' },
+  { name: 'reports\\', desc: '环境检测报告' },
+  { name: 'tmp\\', desc: '抓到的记录快照（打本之后才会有文件）' },
+  { name: 'sources\\', desc: '归档源文件留档，按内容哈希命名' }
+]
+
+async function openDataFolder(): Promise<void> {
+  const dir = dataDirPath.value
+  if (!dir) return
+  const result = await window.electronAPI.app.openPath(dir)
+  if (!result.ok) ElMessage.error(`打开目录失败：${result.error ?? '未知原因'}`)
+}
+
+async function copyDataDir(): Promise<void> {
+  const dir = dataDirPath.value
+  if (!dir) return
+  try {
+    await navigator.clipboard.writeText(dir)
+    ElMessage.success('数据目录已复制')
+  } catch {
+    ElMessage.error('复制失败')
+  }
+}
+
 function logSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
   return `${(bytes / 1024).toFixed(1)} KB`
@@ -301,6 +332,33 @@ onMounted(() => {
 
     <section class="block">
       <div class="block-head">
+        <h3 class="block-title">数据目录</h3>
+        <div class="dir-actions">
+          <el-button size="small" :disabled="!dataDirPath" @click="openDataFolder">打开数据目录</el-button>
+          <el-button size="small" :disabled="!dataDirPath" @click="copyDataDir">复制路径</el-button>
+        </div>
+      </div>
+
+      <p class="note">
+        程序装在哪和数据存在哪是两个地方：安装目录里只有程序本体，账本、日志、报告、快照都在下面这个目录。
+      </p>
+
+      <el-descriptions :column="1" border size="small" class="dir-info">
+        <el-descriptions-item label="目录">
+          <span class="selectable">{{ dataDirPath ?? '读取中…' }}</span>
+        </el-descriptions-item>
+      </el-descriptions>
+
+      <div class="subdir-list">
+        <div v-for="row in subdirRows" :key="row.name" class="subdir-row">
+          <span class="subdir-name">{{ row.name }}</span>
+          <span class="note">{{ row.desc }}</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="block">
+      <div class="block-head">
         <h3 class="block-title">错误日志</h3>
         <div class="dir-actions">
           <el-button size="small" @click="loadLogInfo">刷新</el-button>
@@ -411,6 +469,27 @@ onMounted(() => {
   flex-direction: column;
   gap: 4px;
   max-width: 760px;
+}
+
+.subdir-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 760px;
+}
+
+.subdir-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.subdir-name {
+  width: 74px;
+  flex: none;
+  font-family: Consolas, 'Courier New', monospace;
+  color: var(--el-text-color-regular);
 }
 
 .log-row {

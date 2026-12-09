@@ -3,6 +3,7 @@ import type { FSWatcher, Stats } from 'node:fs'
 import { createHash, randomUUID } from 'node:crypto'
 import { basename, join, relative, sep } from 'node:path'
 import { GKP_CURRENT_FILE, GKP_SUBDIR } from '@shared/constants'
+import { listCharDataDirs } from '@main/services/game-dir'
 
 /**
  * 金团文件监听与快照（E01-S5）。
@@ -188,17 +189,20 @@ export class GkpWatcher {
     }, this.timing.debounceMs)
   }
 
+  /**
+   * 要挂 watcher 的 gkp 目录。
+   *
+   * 真机两种结构并存：`<角色>/userdata/gkp` 与 `<UID>@<客户端>/<角色>/userdata/gkp`。
+   * 所以这里不自己拼层级，直接复用定位器那套「其下确实有 userdata/gkp」的判定，免得两边口径走散。
+   */
   private findGkpDirs(dataDir: string): string[] {
-    let characters: string[]
     try {
-      characters = readdirSync(dataDir)
+      readdirSync(dataDir)
     } catch {
       this.options.onError?.(`读不到 MY#DATA：${dataDir}`)
       return []
     }
-    return characters
-      .map((name) => join(dataDir, name, ...GKP_SUBDIR.split('/')))
-      .filter((dir) => existsSync(dir))
+    return listCharDataDirs(dataDir).map((dir) => join(dir.path, ...GKP_SUBDIR.split('/')))
   }
 
   private addWatcher(dir: string): void {
@@ -350,12 +354,15 @@ export class GkpWatcher {
     }
   }
 
-  /** `<MY#DATA>/<角色>/userdata/gkp/x.jx3dat` → 角色 */
+  /** `<MY#DATA>/[账号层/]<角色>/userdata/gkp/x.jx3dat` → 角色（账号层结构返回 `UID@客户端/角色`） */
   private characterOf(file: string): string {
     if (!this.dataDir) return ''
     const rel = relative(this.dataDir, file)
     if (!rel || rel.startsWith('..')) return ''
-    return rel.split(sep)[0] ?? ''
+    const parts = rel.split(sep)
+    // 末尾固定是 userdata / gkp / 文件名 三段，前面全部是角色（可能带账号层）
+    const ownerSegments = parts.slice(0, Math.max(1, parts.length - 3))
+    return ownerSegments.join('/')
   }
 }
 

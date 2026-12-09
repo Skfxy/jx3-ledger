@@ -2,7 +2,7 @@ import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'n
 import type { Dirent, Stats } from 'node:fs'
 import { join } from 'node:path'
 import { GKP_CURRENT_FILE, GKP_SUBDIR, MY_DATA_DIR_NAME } from '@shared/constants'
-import { listCharacterDirs } from '@main/services/game-dir'
+import { collectGkpFiles, listCharDataDirs, listCharacterDirs } from '@main/services/game-dir'
 
 /**
  * 环境检测报告（E01-S4）。
@@ -43,6 +43,10 @@ export interface EnvReportInput {
   dataDir: string | null
   appVersion: string
   now: Date
+  /** 应用数据目录（日志、报告、快照所在）；传了就写进第【1】节，省得用户去安装目录里找 */
+  appDataDir?: string
+  /** 采集层状态原值（unconfigured / idle / watching / raid_active） */
+  collectorState?: string
   /** 采样窗口；传 0 表示不采样（测试用） */
   sampleWindowMs?: number
   sampleIntervalMs?: number
@@ -134,19 +138,19 @@ function renderTree(root: string, maxDepth = MAX_TREE_DEPTH): string[] {
   return lines
 }
 
-/** 各角色 userdata/gkp 下的 .jx3dat，附带大小与 mtime */
+/** 各角色 userdata/gkp 下的 .jx3dat，附带大小与 mtime（支持账号层多一层的结构） */
 function collectRecordFiles(dataDir: string): FileInfo[] {
   const result: FileInfo[] = []
-  for (const character of listCharacterDirs(dataDir)) {
-    const gkpDir = join(dataDir, character, ...GKP_SUBDIR.split('/'))
-    if (!isDir(gkpDir)) continue
-    for (const entry of entriesOf(gkpDir)) {
-      if (!entry.isFile() || !entry.name.toLowerCase().endsWith('.jx3dat')) continue
-      const path = join(gkpDir, entry.name)
-      const info = statOf(path)
-      if (!info) continue
-      result.push({ character, name: entry.name, path, size: info.size, mtimeMs: info.mtimeMs })
-    }
+  for (const file of collectGkpFiles(dataDir)) {
+    const info = statOf(file.path)
+    if (!info) continue
+    result.push({
+      character: file.owner,
+      name: file.name,
+      path: file.path,
+      size: info.size,
+      mtimeMs: info.mtimeMs
+    })
   }
   return result.sort((a, b) => b.mtimeMs - a.mtimeMs)
 }
@@ -207,31 +211,95 @@ function scanFields(text: string): FieldScan {
   }
 }
 
-/** 角色目录命名：是否带 `区服@` 前缀（OQ-7 #1） */
-function analyzeNaming(characterDirs: string[]): string[] {
-  const withAt = characterDirs.filter((name) => name.includes('@'))
-  const samples = withAt.slice(0, 3).join('、') || characterDirs.slice(0, 3).join('、') || '无'
-  return [
-    `角色目录数：${characterDirs.length}`,
-    `带 @ 前缀：${withAt.length} / ${characterDirs.length}`,
-    `样例：${samples}`,
-    withAt.length > 0
-      ? `结论：命名形如「区服@角色名」，@ 前是区服标识，可直接用来区分角色`
-      : `结论：未见 @ 前缀，角色目录名看起来就是角色名本身`
-  ]
+/** 形如 `数字` 或 `数字@客户端`：真机上账号层就是这种 */
+const UID_DIR_RE = /^\d{5,}(@[A-Za-z0-9_]+)?$/
+/** 目录名的 @ 后缀（真机上是客户端标识，如 @zhcn_hd） */
+const AT_SUFFIX_RE = /@([A-Za-z0-9_]+)$/
+
+function preview(list: string[], count = 3): string {
+  return list.slice(0, count).join('、') || '无'
 }
 
-/** 账号 UID 层 / userdata 位置（OQ-7 #2） */
-function analyzeUidLayer(dataDir: string, characterDirs: string[]): string[] {
-  const rootUserdata = characterDirs.some((name) => isDir(join(dataDir, name, 'userdata')))
-  const uidDirs = characterDirs.filter((name) => /^\d{5,}$/.test(name))
-  const nested = uidDirs.filter((name) => isDir(join(dataDir, name, 'userdata')))
+/**
+ * 角色目录命名（OQ-7 #1）。
+ *
+ * 旧版直接把结论写成「区服@角色名」，真机报告证明这是错的：
+ * 一级目录是「<区服 或 账号UID>@<客户端>」，角色名在账号层下一层。
+ * 所以这里只输出统计事实，结论按实际形态分支，不再套模板。
+ */
+function analyzeNaming(dataDir: string, characterDirs: string[]): string[] {
+  const withAt = characterDirs.filter((name) => name.includes('@'))
+  const noAt = characterDirs.filter((name) => !name.includes('@'))
+  const uidLike = withAt.filter((name) => UID_DIR_RE.test(name))
+  const clientLike = withAt.filter((name) => AT_SUFFIX_RE.test(name))
+  const noneClientLike = withAt.filter((name) => !AT_SUFFIX_RE.test(name))
+  const clients = Array.from(
+    new Set(withAt.map((name) => AT_SUFFIX_RE.exec(name)?.[1]).filter((v): v is string => Boolean(v)))
+  )
+  const nested = listCharDataDirs(dataDir).filter((dir) => dir.label.includes('/'))
 
-  return [
-    `${MY_DATA_DIR_NAME} 下直接可见：${rootUserdata ? `角色名/userdata（无 UID 层）` : '不是 角色名/userdata 结构'}`,
-    `纯数字目录（疑似 UID）：${uidDirs.length} 个${uidDirs.length ? `，其中含 userdata 的 ${nested.length} 个` : ''}`,
-    uidDirs.length ? `样例：${uidDirs.slice(0, 3).join('、')}` : '样例：无'
+  const lines = [
+    `${MY_DATA_DIR_NAME} 下一层目录：${characterDirs.length} 个`,
+    `带 @ 后缀：${withAt.length} 个 / 不带：${noAt.length} 个`,
+    `@ 后是客户端标识（zhcn_hd 之类）：${clientLike.length} 个${clients.length ? `，客户端：${clients.join('、')}` : ''}`
   ]
+  if (noneClientLike.length > 0) {
+    lines.push(`@ 后不是客户端标识：${noneClientLike.length} 个，样例：${preview(noneClientLike)}`)
+  }
+
+  if (uidLike.length > 0) {
+    lines.push(`@ 前是账号数字：${uidLike.length} 个，样例：${preview(uidLike)}`)
+    lines.push(
+      nested.length > 0
+        ? `结论：一级目录是「<区服 或 账号UID>@<客户端>」，不是角色名；角色在账号目录下一层（如 ${nested[0]?.label}/${GKP_SUBDIR}）`
+        : `结论：一级目录是「<区服 或 账号UID>@<客户端>」，未在其下再发现角色层`
+    )
+  } else if (clientLike.length > 0) {
+    lines.push(`样例：${preview(clientLike)}`)
+    lines.push(`结论：一级目录形如「区服@客户端」，角色目录就在它下面（${GKP_SUBDIR}）`)
+  } else {
+    lines.push(`样例：${preview(characterDirs)}`)
+    lines.push('结论：未见客户端后缀，一级目录名里的 @ 前更像区服、@ 后是角色名')
+  }
+
+  return lines
+}
+
+/**
+ * 账号 UID 层（OQ-7 #2）。
+ *
+ * 旧版只认「纯数字目录」，真机上账号层是 `198158383609986661@zhcn_hd` 这种带客户端后缀的，
+ * 于是漏判成"无 UID 层"。这里按「数字 + 可选 @客户端」识别，并把角色目录的位置一并写清楚。
+ */
+function analyzeUidLayer(dataDir: string, characterDirs: string[]): string[] {
+  const uidDirs = characterDirs.filter((name) => UID_DIR_RE.test(name))
+  const plainUidDirs = uidDirs.filter((name) => !name.includes('@'))
+  const charDataDirs = listCharDataDirs(dataDir)
+  const nestedChars = charDataDirs.filter((dir) => dir.label.includes('/'))
+  const topChars = charDataDirs.filter((dir) => !dir.label.includes('/'))
+
+  const lines = [
+    `账号层目录（<数字>@<客户端>）：${uidDirs.length} 个${uidDirs.length ? `，样例：${preview(uidDirs)}` : ''}`,
+    `纯数字目录（无 @ 后缀）：${plainUidDirs.length} 个${plainUidDirs.length ? `，样例：${preview(plainUidDirs)}` : ''}`,
+    `账号层下的角色目录（含 ${GKP_SUBDIR}）：${nestedChars.length} 个${
+      nestedChars.length ? `，样例：${preview(nestedChars.map((dir) => dir.label))}` : ''
+    }`,
+    `直接位于 ${MY_DATA_DIR_NAME} 下的角色目录（含 ${GKP_SUBDIR}）：${topChars.length} 个${
+      topChars.length ? `，样例：${preview(topChars.map((dir) => dir.label))}` : ''
+    }`
+  ]
+
+  if (nestedChars.length > 0) {
+    lines.push(
+      `结论：存在账号 UID 层，真实路径形如 ${MY_DATA_DIR_NAME}/${nestedChars[0]?.label}/${GKP_SUBDIR}`
+    )
+  } else if (topChars.length > 0) {
+    lines.push(`结论：未见账号 UID 层，角色目录直接位于 ${MY_DATA_DIR_NAME} 下`)
+  } else {
+    lines.push('结论：两处都没找到含 userdata/gkp 的角色目录')
+  }
+
+  return lines
 }
 
 interface SampleResult {
@@ -316,15 +384,23 @@ function findSchoolTraces(dataDir: string, characterDirs: string[]): string[] {
   ]
 }
 
+const COLLECTOR_STATE_TEXT: Record<string, string> = {
+  unconfigured: '未配置（没有可监听的数据目录）',
+  idle: '待机（配置在，但监听没挂上）',
+  watching: '监听中',
+  raid_active: '正在记账'
+}
+
 /**
  * 生成报告。任何一段拿不到数据都不抛错，只在对应小节写明"未取到"，
  * 因为用户点这个按钮时环境本来就是"可能有问题"的状态。
  */
 export async function buildEnvReport(input: EnvReportInput): Promise<EnvReport> {
-  const { root, dataDir, appVersion, now } = input
+  const { root, dataDir, appVersion, now, appDataDir, collectorState } = input
   const windowMs = input.sampleWindowMs ?? SAMPLE_WINDOW_MS
   const intervalMs = input.sampleIntervalMs ?? SAMPLE_INTERVAL_MS
   const characterDirs = dataDir ? listCharacterDirs(dataDir) : []
+  const charDataDirs = dataDir ? listCharDataDirs(dataDir) : []
   const files = dataDir ? collectRecordFiles(dataDir) : []
   const current = files.find((file) => file.name === GKP_CURRENT_FILE) ?? null
   const archives = files.filter((file) => file.name !== GKP_CURRENT_FILE)
@@ -340,7 +416,7 @@ export async function buildEnvReport(input: EnvReportInput): Promise<EnvReport> 
   push('剑网三账本 · 环境检测报告', '='.repeat(48))
   push(`生成时间：${fmtTime(now)}`)
   push(`应用版本：${appVersion} / ${process.platform} ${process.arch} / node ${process.versions.node}`)
-  push('说明：角色目录名就是角色名，本报告会原样写出来。发给别人之前可以先把角色名替换掉。')
+  push('说明：报告会原样写出角色目录名（可能含账号 ID 与区服），发给别人之前可以先把角色名替换掉。')
   push('')
 
   push(`【1】配置与定位`, `所选目录：${root}`, `定位结果：${dataDir ?? '未定位到 MY#DATA'}`, `目录存活：${isDir(root) ? '是' : '否'}`)
@@ -351,6 +427,14 @@ export async function buildEnvReport(input: EnvReportInput): Promise<EnvReport> 
     const client = binIndex >= 0 ? (segments[binIndex + 1] ?? '未知') : '（不在 bin 下）'
     push(`客户端层：${client}`, `层级：${segments.slice(Math.max(0, binIndex)).join(' / ') || dataDir}`)
   }
+  if (appDataDir) {
+    // 真机反馈：测试者在安装目录里找 tmp / logs，找不到就以为没工作。这里直接写清楚。
+    push(
+      `应用数据目录：${appDataDir}`,
+      `  logs\\ 错误日志 · reports\\ 检测报告 · tmp\\ 快照 · sources\\ 归档留档`
+    )
+  }
+  push(`采集状态：${COLLECTOR_STATE_TEXT[collectorState ?? ''] ?? (collectorState || '未知')}`)
   push('')
 
   push(`【2】目录树（从 MY#DATA 往下 ${MAX_TREE_DEPTH} 层，最多 ${MAX_TREE_ENTRIES} 项）`)
@@ -359,7 +443,7 @@ export async function buildEnvReport(input: EnvReportInput): Promise<EnvReport> 
   push('')
 
   push(`【3】角色目录命名 · OQ-7 #1`)
-  if (dataDir) push(...analyzeNaming(characterDirs))
+  if (dataDir) push(...analyzeNaming(dataDir, characterDirs))
   else push('未定位到 MY#DATA')
   push('')
 
@@ -423,11 +507,9 @@ export async function buildEnvReport(input: EnvReportInput): Promise<EnvReport> 
 
   push('【8】回填 doc/data-format.md §10 的清单')
   const hasPrefix = characterDirs.some((name) => name.includes('@'))
-  const hasRootUserdata = Boolean(
-    dataDir && characterDirs.some((name) => isDir(join(dataDir, name, 'userdata')))
-  )
+  const hasUidLayer = charDataDirs.some((dir) => dir.label.includes('/'))
   push(`- [${hasPrefix ? 'x' : ' '}] 角色目录真实命名（是否带 区服@ 前缀）→ 见【3】`)
-  push(`- [${hasRootUserdata ? 'x' : ' '}] 是否存在账号 UID 层 → 见【4】`)
+  push(`- [${hasUidLayer ? 'x' : ' '}] 是否存在账号 UID 层 → 见【4】`)
   push(`- [${fields?.luaLike ? 'x' : ' '}] current.gkp 完整字段（是否含源码外字段）→ 见【6】`)
   push(`- [${archives.length ? 'x' : ' '}] 一次真实归档的确切文件名 → 见【5】`)
   push(`- [ ] 心法是否有本地落盘痕迹 → 见【7】，需人工确认`)
@@ -435,7 +517,7 @@ export async function buildEnvReport(input: EnvReportInput): Promise<EnvReport> 
 
   const text = lines.join('\n')
   const summary =
-    `角色 ${characterDirs.length} 个、归档 ${archives.length} 份；` +
+    `角色数据目录 ${charDataDirs.length} 个、归档 ${archives.length} 份；` +
     `${dataDir ? '已定位 MY#DATA' : '未定位到 MY#DATA'}；` +
     `写入采样 ${sampling.skipped ? sampling.skipped : `${sampling.changes} 次变化`}`
 

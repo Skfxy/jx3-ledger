@@ -73,7 +73,7 @@ describe('环境检测报告', () => {
     }
     // 目录树里要有真实角色目录名，这是 OQ-7 #1 的原始证据
     expect(text).toContain(character)
-    expect(text).toContain('带 @ 前缀：1 / 1')
+    expect(text).toContain('带 @ 后缀：1 个')
     // 文件与归档文件名（OQ-7 #4）
     expect(text).toContain('current.gkp.jx3dat')
     expect(text).toContain('2026-12-06-21-30.gkp.jx3dat')
@@ -82,7 +82,53 @@ describe('环境检测报告', () => {
     expect(text).toContain('GKP_DATA')
     // 回填清单里角色命名一项已经能打勾
     expect(text).toContain('- [x] 角色目录真实命名')
-    expect(report.summary).toContain('角色 1 个')
+    expect(report.summary).toContain('角色数据目录 1 个')
+  })
+
+  it('账号层结构（UID@客户端/角色）能被统计，命名与 UID 结论按实际形态给出', async () => {
+    const root = tempDir()
+    const dataDir = join(root, 'bin', 'zhcn_hd', 'interface', 'MY#DATA')
+    const gkp = join(dataDir, '198158383609986661@zhcn_hd', '素霏', 'userdata', 'gkp')
+    mkdirSync(gkp, { recursive: true })
+    writeFileSync(join(gkp, 'current.gkp.jx3dat'), LUA)
+    writeFileSync(join(gkp, '2026-12-07-20-43-37_25人英雄洛阳之战.gkp.jx3dat'), LUA)
+    // 同层的区服目录没有 gkp，用来证明不会把"任意 @ 目录"当角色
+    mkdirSync(join(dataDir, '#电信区_梦江南@zhcn_hd', 'userdata'), { recursive: true })
+
+    const report = await buildEnvReport({
+      root,
+      dataDir,
+      appVersion: '0.1.0',
+      now: fixedNow(),
+      sampleWindowMs: 0
+    })
+    const text = report.text
+
+    expect(text).toContain('账号层目录（<数字>@<客户端>）：1 个')
+    expect(text).toContain('账号层下的角色目录（含 userdata/gkp）：1 个')
+    expect(text).toContain('结论：存在账号 UID 层')
+    expect(text).toContain('- [x] 是否存在账号 UID 层')
+    // 归档数只算真实的记录文件，current 单独计
+    expect(text).toContain('归档 1 个')
+  })
+
+  it('第【1】节写清应用数据目录与采集状态，免得用户在安装目录里找 logs', async () => {
+    const { root, dataDir } = makeTree()
+
+    const report = await buildEnvReport({
+      root,
+      dataDir,
+      appVersion: '0.1.0',
+      now: fixedNow(),
+      sampleWindowMs: 0,
+      appDataDir: 'C:\\Users\\test\\AppData\\Roaming\\jx3-ledger',
+      collectorState: 'watching'
+    })
+
+    expect(report.text).toContain('应用数据目录：C:\\Users\\test\\AppData\\Roaming\\jx3-ledger')
+    expect(report.text).toContain('logs\\ 错误日志')
+    expect(report.text).toContain('tmp\\ 快照')
+    expect(report.text).toContain('采集状态：监听中')
   })
 
   it('没定位到 MY#DATA 也照出报告，只写明缺哪段', async () => {
