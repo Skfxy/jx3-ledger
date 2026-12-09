@@ -119,19 +119,32 @@ const DEFAULT_BATCH_SIZE = 20
  *
  * 先算字节哈希查库，命中就跳过解析——1000 份归档里绝大多数是已导入的，
  * 解析每份要解 LZF、跑 luadata，比 sha1 贵两个数量级。
+ *
+ * 串行排队：启动补偿和"改完目录立刻补偿"可能同时发生，两次并发扫同一批文件时
+ * 双方都会先判定"没入过库"，后到的一方会撞 `raids.content_hash` 唯一索引，
+ * 记一条假的 parse_error。串行化后第二个任务拿到的是已完成的结果，直接全部跳过。
  */
-export async function backfillArchives(
+let queue: Promise<BackfillStats> = Promise.resolve(emptyStats())
+
+function emptyStats(): BackfillStats {
+  return { scanned: 0, imported: 0, duplicated: 0, failed: 0, skipped: 0, timedOut: false }
+}
+
+export function backfillArchives(
   dataDir: string,
   options: BackfillOptions = {}
 ): Promise<BackfillStats> {
-  const stats: BackfillStats = {
-    scanned: 0,
-    imported: 0,
-    duplicated: 0,
-    failed: 0,
-    skipped: 0,
-    timedOut: false
-  }
+  const next = queue.then(() => runBackfill(dataDir, options))
+  // 队列本身不能因为某个任务失败就断掉，否则后续补偿永远不跑
+  queue = next.catch(() => emptyStats())
+  return next
+}
+
+async function runBackfill(
+  dataDir: string,
+  options: BackfillOptions = {}
+): Promise<BackfillStats> {
+  const stats: BackfillStats = emptyStats()
 
   const db = currentDb()
   if (!db) {
