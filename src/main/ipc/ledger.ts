@@ -1,16 +1,29 @@
 import { ipcMain } from 'electron'
 import { IPC } from '@shared/ipc-channels'
-import type { LedgerRowData, LedgerSummary } from '@shared/types'
+import type {
+  EditLogEntry,
+  EditResult,
+  LedgerRowData,
+  LedgerSummary,
+  RaidDetailRow
+} from '@shared/types'
 import { getDatabaseHandle } from '@main/database/runtime'
 import { getLedgerSummary, listRaids } from '@main/services/ledger-store'
+import {
+  listRaidDetails,
+  listRecentEdits,
+  mergeRaids,
+  splitRaid,
+  undoEdit
+} from '@main/services/ledger-edit'
 import { refreshTraySummary } from '@main/services/tray'
 import { getMainWindow } from '@main/window'
 
 /**
- * 账本读取（E01-S7）。
+ * 账本读取（E01-S7）与改账（E02-S1）。
  *
- * 只读：写入在采集层的事务里，渲染进程永远拿不到写入口。
- * 库没就绪（未配置且无历史库 / 打开失败）时返回空，不抛——界面要能正常渲染空态。
+ * 读取失败返回空、不抛——界面要能正常渲染空态。
+ * 改账必须返回判别式结果：失败原因要原样显示给用户，不能被 catch 吞掉。
  */
 export function registerLedgerIpc(): void {
   ipcMain.handle(IPC.LEDGER_LIST, (): LedgerRowData[] => {
@@ -35,6 +48,69 @@ export function registerLedgerIpc(): void {
       return empty
     }
   })
+
+  ipcMain.handle(IPC.LEDGER_RAID_DETAILS, (_event, raidId: unknown): RaidDetailRow[] => {
+    const db = getDatabaseHandle()?.db
+    if (!db || !isId(raidId)) return []
+    try {
+      return listRaidDetails(db, raidId)
+    } catch (error) {
+      console.error('[ledger] 读取明细失败:', error)
+      return []
+    }
+  })
+
+  ipcMain.handle(IPC.LEDGER_MERGE, (_event, keepId: unknown, mergeId: unknown): EditResult => {
+    const db = getDatabaseHandle()?.db
+    if (!db) return { ok: false, reason: '数据库还没就绪' }
+    if (!isId(keepId) || !isId(mergeId)) return { ok: false, reason: '参数不合法' }
+    const result = mergeRaids(db, keepId, mergeId)
+    if (result.ok) notifyLedgerChanged()
+    return result
+  })
+
+  ipcMain.handle(
+    IPC.LEDGER_SPLIT,
+    (_event, raidId: unknown, lootIds: unknown, accountIds: unknown): EditResult => {
+      const db = getDatabaseHandle()?.db
+      if (!db) return { ok: false, reason: '数据库还没就绪' }
+      if (!isId(raidId) || !isIdList(lootIds) || !isIdList(accountIds)) {
+        return { ok: false, reason: '参数不合法' }
+      }
+      const result = splitRaid(db, raidId, lootIds, accountIds)
+      if (result.ok) notifyLedgerChanged()
+      return result
+    }
+  )
+
+  ipcMain.handle(IPC.LEDGER_UNDO, (_event, logId: unknown): EditResult => {
+    const db = getDatabaseHandle()?.db
+    if (!db) return { ok: false, reason: '数据库还没就绪' }
+    if (!isId(logId)) return { ok: false, reason: '参数不合法' }
+    const result = undoEdit(db, logId)
+    if (result.ok) notifyLedgerChanged()
+    return result
+  })
+
+  ipcMain.handle(IPC.LEDGER_RECENT_EDITS, (): EditLogEntry[] => {
+    const db = getDatabaseHandle()?.db
+    if (!db) return []
+    try {
+      return listRecentEdits(db)
+    } catch (error) {
+      console.error('[ledger] 读取操作记录失败:', error)
+      return []
+    }
+  })
+}
+
+/** 正整数主键校验：渲染层传来的东西一律当不可信输入 */
+function isId(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0
+}
+
+function isIdList(value: unknown): value is number[] {
+  return Array.isArray(value) && value.every(isId)
 }
 
 /** 主进程导入完成后通知界面刷新；窗口还没建好时静默跳过 */

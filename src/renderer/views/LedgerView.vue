@@ -2,8 +2,11 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import dayjs from 'dayjs'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import type { LedgerRowData } from '@shared/types'
 import PageShell from '@renderer/components/PageShell.vue'
+import SplitRaidDialog from '@renderer/components/SplitRaidDialog.vue'
+import RecentEditsDialog from '@renderer/components/RecentEditsDialog.vue'
 import { useAppStore } from '@renderer/stores/app'
 import { MOCK_ROWS } from '@renderer/mocks/ledger-mock'
 import type { LedgerRow } from '@renderer/mocks/ledger-mock'
@@ -22,7 +25,17 @@ const loading = ref(true)
 const realRows = ref<LedgerRow[]>([])
 const keyword = ref('')
 const characterFilter = ref('')
-const statusFilter = ref<'' | LedgerRow['status']>('')
+const sourceFilter = ref<'' | LedgerRow['source']>('')
+
+/** 多选：合并要恰好两行，选中态放这里，表头根据它算按钮是否可用 */
+const selection = ref<LedgerRow[]>([])
+
+/** 复选框那列是 mock 之外的东西，示例态下动手会打空，所以整块编辑能力在示例态关闭 */
+const canEdit = computed(() => !showMock.value)
+
+const splitOpen = ref(false)
+const splitTarget = ref<LedgerRow | null>(null)
+const editsOpen = ref(false)
 
 let unsubscribe: (() => void) | null = null
 
@@ -81,7 +94,7 @@ const characters = computed(() => Array.from(new Set(baseRows.value.map((row) =>
 const rows = computed(() =>
   baseRows.value.filter((row) => {
     if (characterFilter.value && row.character !== characterFilter.value) return false
-    if (statusFilter.value && row.status !== statusFilter.value) return false
+    if (sourceFilter.value && row.source !== sourceFilter.value) return false
     if (keyword.value) {
       const text = `${row.character}${row.dungeon}${row.difficulty}${row.server}`
       if (!text.includes(keyword.value.trim())) return false
@@ -90,14 +103,21 @@ const rows = computed(() =>
   })
 )
 
+/**
+ * 顶部四个指标只算"还算数"的场次。已排除的是重复场，明细虽然还在库里，
+ * 但把它算进总收入会让人以为多打了一场。
+ */
 const totals = computed(() =>
   rows.value.reduce(
-    (acc, row) => ({
-      count: acc.count + 1,
-      income: acc.income + row.income,
-      expense: acc.expense + row.expense,
-      net: acc.net + row.net
-    }),
+    (acc, row) => {
+      if (row.status === 'excluded') return acc
+      return {
+        count: acc.count + 1,
+        income: acc.income + row.income,
+        expense: acc.expense + row.expense,
+        net: acc.net + row.net
+      }
+    },
     { count: 0, income: 0, expense: 0, net: 0 }
   )
 )
@@ -116,16 +136,94 @@ function signed(value: number): string {
   return gold(value)
 }
 
-const STATUS_TEXT: Record<LedgerRow['status'], { label: string; type: 'success' | 'info' | 'danger' }> = {
-  confirmed: { label: '已确认', type: 'success' },
-  draft: { label: '草稿', type: 'info' },
-  excluded: { label: '已排除', type: 'danger' }
+/**
+ * 主标记看来源：这条账是怎么来的。
+ * 状态（草稿/已确认/已排除）不占一列——自动记录的账默认就算数，
+ * 唯一需要拦一眼的是"已排除"，用一个灰色标签表达即可。
+ */
+function sourceText(row: LedgerRow): string {
+  return row.source === 'auto' ? '自动记账' : '手动记账'
 }
 
-/** el-table 的插槽作用域是 any，这里收口一次，模板里就不用再断言 */
-function statusOf(status: LedgerRow['status']): { label: string; type: 'success' | 'info' | 'danger' } {
-  return STATUS_TEXT[status]
+function sourceIcon(row: LedgerRow): string {
+  return row.source === 'auto' ? 'MagicStick' : 'EditPen'
 }
+
+function rowClass(payload: { row: LedgerRow }): string {
+  return payload.row.status === 'excluded' ? 'is-excluded' : ''
+}
+
+/** 已排除的场次不该再参与合并，复选框直接不给勾 */
+function selectableRow(row: LedgerRow): boolean {
+  return row.status !== 'excluded'
+}
+
+/** 与主进程 `MERGE_WINDOW_MS` 保持一致：前端先拦一次，省得用户点完才被拒 */
+const MERGE_WINDOW_MS = 2 * 60 * 60 * 1000
+
+/** 合并前置条件的前端版本：只用来决定按钮亮不亮，真正的判定在库里 */
+const mergeProblem = computed<string | null>(() => {
+  if (!canEdit.value) return '示例数据不支持改账'
+  if (selection.value.length !== 2) return '选两场才能合并'
+  const [a, b] = selection.value
+  if (a.status !== 'draft' || b.status !== 'draft') return '只有草稿状态的场次能合并'
+  if (a.character !== b.character) return '两场不是同一个角色'
+  if (a.dungeon !== b.dungeon) return '两场不是同一个副本'
+  const gap = Math.abs(dayjs(a.startedAt).valueOf() - dayjs(b.startedAt).valueOf())
+  if (Number.isNaN(gap) || gap > MERGE_WINDOW_MS) return '两场开始时间相差超过 2 小时'
+  return null
+})
+
+const canMerge = computed(() => mergeProblem.value === null)
+
+function onSelectionChange(picked: LedgerRow[]): void {
+  selection.value = picked
+}
+
+/** 保留开始更早的那条（同时间取 id 小的）：同一场副本，先开打的那份更像原始记录 */
+async function mergeSelected(): Promise<void> {
+  if (selection.value.length !== 2) return
+  const [a, b] = selection.value
+  const keep = dayjs(a.startedAt).valueOf() <= dayjs(b.startedAt).valueOf() ? a : b
+  const merge = keep === a ? b : a
+
+  try {
+    await ElMessageBox.confirm(
+      `把「${merge.character} · ${dayjs(merge.startedAt).format('MM-DD HH:mm')}」并入「${dayjs(
+        keep.startedAt
+      ).format('MM-DD HH:mm')}」这条？明细会合到一起，被并入的那条标成已排除。`,
+      '合并两场',
+      { confirmButtonText: '合并', cancelButtonText: '算了' }
+    )
+  } catch {
+    return
+  }
+
+  try {
+    const result = await window.electronAPI.ledger.merge(keep.id, merge.id)
+    if (!result.ok) {
+      ElMessage.error(result.reason)
+      return
+    }
+    ElMessage.success(`已并入场次 #${result.raidId}`)
+    selection.value = []
+    await load()
+  } catch (error) {
+    console.error('[ledger] 合并失败:', error)
+    ElMessage.error('合并失败，详情见日志')
+  }
+}
+
+function openSplit(row: LedgerRow): void {
+  splitTarget.value = row
+  splitOpen.value = true
+}
+
+const splitLabel = computed(() => {
+  const row = splitTarget.value
+  if (!row) return ''
+  return `${row.character} · ${row.dungeon}`
+})
 
 /** 心法图标：收录了就显示官方图标，没收录退回门派色圆点 */
 function visualOf(row: LedgerRow): ReturnType<typeof xinfaVisual> {
@@ -168,11 +266,29 @@ function goSetup(): void {
           <el-option v-for="name in characters" :key="name" :label="name" :value="name" />
         </el-select>
 
-        <el-select v-model="statusFilter" class="filter" size="small" placeholder="全部状态" clearable>
-          <el-option label="已确认" value="confirmed" />
-          <el-option label="草稿" value="draft" />
-          <el-option label="已排除" value="excluded" />
+        <el-select v-model="sourceFilter" class="filter" size="small" placeholder="全部来源" clearable>
+          <el-option label="自动记账" value="auto" />
+          <el-option label="手动记账" value="manual" />
         </el-select>
+
+        <span v-if="selection.length > 0" class="selection-note">已选 {{ selection.length }} 场</span>
+
+        <el-tooltip :content="mergeProblem ?? '把这两场并成一条'" placement="top">
+          <span>
+            <el-button
+              size="small"
+              type="primary"
+              plain
+              :disabled="!canMerge"
+              data-testid="merge-button"
+              @click="mergeSelected"
+            >
+              合并
+            </el-button>
+          </span>
+        </el-tooltip>
+
+        <el-button size="small" :disabled="!canEdit" @click="editsOpen = true">最近改账</el-button>
 
         <div class="spacer" />
 
@@ -201,14 +317,24 @@ function goSetup(): void {
         </div>
       </div>
 
-      <el-table :data="rows" row-key="id" stripe size="small" class="table">
-        <el-table-column label="时间" width="104">
+      <el-table
+        :data="rows"
+        row-key="id"
+        stripe
+        size="small"
+        class="table"
+        :row-class-name="rowClass"
+        @selection-change="onSelectionChange"
+      >
+        <el-table-column type="selection" width="36" :selectable="selectableRow" />
+
+        <el-table-column label="时间" width="96">
           <template #default="{ row }">
             <span class="mono">{{ dayjs(row.startedAt).format('MM-DD HH:mm') }}</span>
           </template>
         </el-table-column>
 
-        <el-table-column label="角色" min-width="178">
+        <el-table-column label="角色" min-width="156">
           <template #default="{ row }">
             <div class="character">
               <img
@@ -234,7 +360,7 @@ function goSetup(): void {
           </template>
         </el-table-column>
 
-        <el-table-column label="副本" min-width="150">
+        <el-table-column label="副本" min-width="128">
           <template #default="{ row }">
             <div class="dungeon">
               <span>{{ row.dungeon }}</span>
@@ -245,25 +371,25 @@ function goSetup(): void {
           </template>
         </el-table-column>
 
-        <el-table-column label="人数" width="72" align="center">
+        <el-table-column label="人数" width="64" align="center">
           <template #default="{ row }">
             <span class="mono dim">{{ row.playerCount }}</span>
           </template>
         </el-table-column>
 
-        <el-table-column label="收入" width="104" align="right">
+        <el-table-column label="收入" width="92" align="right">
           <template #default="{ row }">
             <span class="mono">{{ gold(row.income) }}</span>
           </template>
         </el-table-column>
 
-        <el-table-column label="支出" width="104" align="right">
+        <el-table-column label="支出" width="92" align="right">
           <template #default="{ row }">
             <span class="mono dim">{{ gold(row.expense) }}</span>
           </template>
         </el-table-column>
 
-        <el-table-column label="净额" width="112" align="right">
+        <el-table-column label="净额" width="100" align="right">
           <template #default="{ row }">
             <span class="mono net" :class="row.net > 0 ? 'income' : row.net < 0 ? 'expense' : 'dim'">
               {{ signed(row.net) }}
@@ -271,33 +397,37 @@ function goSetup(): void {
           </template>
         </el-table-column>
 
-        <el-table-column label="状态" width="92" align="center">
+        <el-table-column label="来源" width="104" align="center">
           <template #default="{ row }">
-            <!-- 九行全是绿标签太吵，常态（已确认）只留一个小圆点 -->
-            <span class="status">
-              <i class="status-dot" :class="row.status" />
-              {{ statusOf(row.status).label }}
-            </span>
+            <div class="source">
+              <span class="source-main">
+                <el-icon class="source-icon" :class="row.source">
+                  <component :is="sourceIcon(row)" />
+                </el-icon>
+                {{ sourceText(row) }}
+              </span>
+              <span v-if="row.status === 'excluded'" class="excluded-tag">已排除</span>
+            </div>
           </template>
         </el-table-column>
 
-        <el-table-column label="来源" width="86" align="center">
+        <el-table-column label="" width="72" align="center">
           <template #default="{ row }">
-            <el-tooltip :content="row.source === 'auto' ? '自动记账' : '手动记账'" placement="top">
-              <el-icon class="source-icon" :class="row.source">
-                <component :is="row.source === 'auto' ? 'MagicStick' : 'EditPen'" />
-              </el-icon>
+            <el-tooltip content="拆出明细成新场次" placement="top">
+              <span>
+                <el-button
+                  link
+                  size="small"
+                  :disabled="!canEdit || row.status === 'excluded'"
+                  data-testid="split-button"
+                  @click="openSplit(row)"
+                >
+                  <el-icon><Scissor /></el-icon>
+                </el-button>
+              </span>
             </el-tooltip>
-          </template>
-        </el-table-column>
-
-        <el-table-column label="" width="76" align="center">
-          <template #default>
             <el-tooltip content="查看详情" placement="top">
               <el-button link size="small"><el-icon><View /></el-icon></el-button>
-            </el-tooltip>
-            <el-tooltip content="更多" placement="top">
-              <el-button link size="small"><el-icon><MoreFilled /></el-icon></el-button>
             </el-tooltip>
           </template>
         </el-table-column>
@@ -341,6 +471,15 @@ function goSetup(): void {
       </div>
     </template>
   </PageShell>
+
+  <SplitRaidDialog
+    v-model="splitOpen"
+    :raid-id="splitTarget?.id ?? null"
+    :raid-label="splitLabel"
+    @done="load"
+  />
+
+  <RecentEditsDialog v-model="editsOpen" @done="load" />
 </template>
 
 <style scoped>
@@ -558,9 +697,24 @@ function goSetup(): void {
   color: var(--el-text-color-secondary);
 }
 
+.source {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  line-height: 1.2;
+}
+
+.source-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--el-text-color-regular);
+}
+
 .source-icon {
-  font-size: 15px;
-  color: var(--el-text-color-secondary);
+  font-size: 14px;
 }
 
 .source-icon.auto {
@@ -571,34 +725,24 @@ function goSetup(): void {
   color: var(--el-color-warning);
 }
 
-.status {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  color: var(--el-text-color-regular);
+.excluded-tag {
+  font-size: 11px;
+  color: var(--el-color-danger);
+  opacity: 0.85;
 }
 
-.status-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  flex: none;
+.selection-note {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
 }
 
-.status-dot.confirmed {
-  background: var(--el-color-success);
-}
-
-.status-dot.draft {
-  background: var(--el-color-info);
-}
-
-.status-dot.excluded {
-  background: var(--el-color-danger);
+/* 已排除的场次整行压暗：一列标签不够醒目，扫列表时容易漏 */
+.table :deep(.is-excluded) {
+  opacity: 0.55;
 }
 
 .net {
   font-weight: 600;
 }
 </style>
+

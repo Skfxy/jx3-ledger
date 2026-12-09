@@ -4,12 +4,15 @@ import type {
   AppInfo,
   ConfigSummary,
   EnvReportResult,
+  EditLogEntry,
+  EditResult,
   ErrorLogInfo,
   ErrorReportInput,
   GameDirInspection,
   LaunchSettings,
   LedgerRowData,
   LedgerSummary,
+  RaidDetailRow,
   SaveGameDirResult
 } from '@shared/types'
 
@@ -63,7 +66,20 @@ const api = {
       return () => {
         ipcRenderer.removeListener(IPC.LEDGER_CHANGED, listener)
       }
-    }
+    },
+    /** 一场副本的明细（掉落 + 收支），拆分对话框用 */
+    raidDetails: (raidId: number): Promise<RaidDetailRow[]> =>
+      ipcRenderer.invoke(IPC.LEDGER_RAID_DETAILS, raidId),
+    /** 把 mergeId 整场并入 keepId；返回失败原因给界面直接显示 */
+    merge: (keepId: number, mergeId: number): Promise<EditResult> =>
+      ipcRenderer.invoke(IPC.LEDGER_MERGE, keepId, mergeId),
+    /** 从一场里拆出所选明细，新建一条草稿场次 */
+    split: (raidId: number, lootIds: number[], accountIds: number[]): Promise<EditResult> =>
+      ipcRenderer.invoke(IPC.LEDGER_SPLIT, raidId, lootIds, accountIds),
+    /** 撤销一次改账（按 edit_logs 的快照还原） */
+    undo: (logId: number): Promise<EditResult> => ipcRenderer.invoke(IPC.LEDGER_UNDO, logId),
+    /** 最近的操作记录 */
+    recentEdits: (): Promise<EditLogEntry[]> => ipcRenderer.invoke(IPC.LEDGER_RECENT_EDITS)
   },
   log: {
     /** 把一条错误交给主进程落盘，返回日志文件路径 */

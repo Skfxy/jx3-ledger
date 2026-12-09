@@ -252,7 +252,8 @@ export interface ErrorLogInfo {
 }
 
 /** 应用信息，供设置页与关于页展示 */
-export interface AppInfo {  name: string
+export interface AppInfo {
+  name: string
   version: string
   electron: string
   chrome: string
@@ -316,4 +317,35 @@ export interface LaunchSettings {
   openAtLogin: boolean
   /** 不支持或读写失败的原因，直接显示在开关下方 */
   reason?: string
+}
+
+/** 场次的明细行：掉落与收支合成一条时间线，供拆分对话框勾选 */
+export interface RaidDetailRow {
+  /** 来自哪张表，拆分时按它回写 */
+  kind: 'loot' | 'account'
+  id: number
+  /** 主文案：物品名 / 收支类型 */
+  label: string
+  /** 副文案：买家 / 交易对方 */
+  detail: string
+  amount: number
+  /** 收支方向；掉落行为 null（价格是拍出价，不是本人的收入或支出） */
+  direction: AccountDirection | null
+  occurredAt: string | null
+}
+
+/** 一次改账（合并 / 拆分）的结果：失败时 reason 直接给用户看 */
+export type EditResult =
+  | { ok: true; logId: number; raidId: number }
+  | { ok: false; reason: string }
+
+/** 操作记录一条，用于「最近操作」列表与撤销 */
+export interface EditLogEntry {
+  id: number
+  op: 'merge' | 'split' | 'unknown'
+  /** 给人看的一句话，主进程拼好，渲染层不自己拼 */
+  summary: string
+  createdAt: string
+  /** 已被撤销过就不能再撤（撤销本身也写一条记录） */
+  undone: boolean
 }

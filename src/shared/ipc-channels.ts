@@ -36,6 +36,16 @@ export const IPC = {
   LEDGER_SUMMARY: 'ledger:summary',
   /** 账本：数据发生变化（主进程 → 渲染进程，导入或补偿完成后推） */
   LEDGER_CHANGED: 'ledger:changed',
+  /** 账本：一场副本的明细（掉落 + 收支），拆分对话框用 */
+  LEDGER_RAID_DETAILS: 'ledger:raid-details',
+  /** 账本：合并两场 */
+  LEDGER_MERGE: 'ledger:merge',
+  /** 账本：从一场里拆出所选明细 */
+  LEDGER_SPLIT: 'ledger:split',
+  /** 账本：撤销一次改账 */
+  LEDGER_UNDO: 'ledger:undo',
+  /** 账本：最近的操作记录 */
+  LEDGER_RECENT_EDITS: 'ledger:recent-edits',
 
   /** 日志：渲染层上报错误到主进程落盘 */
   LOG_REPORT: 'log:report',
