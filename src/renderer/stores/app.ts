@@ -6,6 +6,7 @@ import type {
   ConfigSummary,
   EnvReportResult,
   GameDirInspection,
+  LaunchSettings,
   SaveGameDirResult
 } from '@shared/types'
 
@@ -97,6 +98,25 @@ export const useAppStore = defineStore('app', () => {
     return window.electronAPI.report.generate()
   }
 
+  /** 开机自启状态：null 表示还没读；读失败按"不可用"处理，不让开关显示成开启 */
+  const launchSettings = ref<LaunchSettings | null>(null)
+
+  async function loadLaunchSettings(): Promise<void> {
+    try {
+      launchSettings.value = await window.electronAPI.app.getLaunchSettings()
+    } catch (error) {
+      console.error('[autostart] 读取开机自启状态失败:', error)
+      launchSettings.value = { supported: false, openAtLogin: false, reason: '读取失败' }
+    }
+  }
+
+  /** 切换自启。返回值就是系统的真实状态，界面直接用它回填开关 */
+  async function setLaunchAtLogin(enabled: boolean): Promise<LaunchSettings> {
+    const result = await window.electronAPI.app.setLaunchAtLogin(enabled)
+    launchSettings.value = result
+    return result
+  }
+
   return {
     sidebarCollapsed,
     appInfo,
@@ -112,6 +132,9 @@ export const useAppStore = defineStore('app', () => {
     saveGameDir,
     clearGameDir,
     cancelWizard,
-    generateEnvReport
+    generateEnvReport,
+    launchSettings,
+    loadLaunchSettings,
+    setLaunchAtLogin
   }
 })

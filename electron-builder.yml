@@ -22,6 +22,12 @@ asarUnpack:
   # 原生模块必须解包到 asar 外，否则运行时无法 dlopen .node
   - '**/node_modules/better-sqlite3/**'
 
+# 托盘图标必须落在 asar 外的 resources/ 根目录：
+# 主进程用 process.resourcesPath + 'tray.png' 读它，asar 内的路径 nativeImage 读不到
+extraResources:
+  - from: resources/tray.png
+    to: tray.png
+
 win:
   executableName: jx3-ledger
   # 占位图标，由 scripts/generate-icon.mjs 生成，替换时覆盖同名文件即可

@@ -7,6 +7,7 @@ import type {
   ErrorLogInfo,
   ErrorReportInput,
   GameDirInspection,
+  LaunchSettings,
   LedgerRowData,
   LedgerSummary,
   SaveGameDirResult
@@ -22,7 +23,12 @@ const api = {
   app: {
     getInfo: (): Promise<AppInfo> => ipcRenderer.invoke(IPC.APP_GET_INFO),
     openPath: (target: string): Promise<{ ok: boolean; error?: string }> =>
-      ipcRenderer.invoke(IPC.APP_OPEN_PATH, target)
+      ipcRenderer.invoke(IPC.APP_OPEN_PATH, target),
+    /** 开机自启的当前状态（现读系统，不是缓存的标志位） */
+    getLaunchSettings: (): Promise<LaunchSettings> => ipcRenderer.invoke(IPC.APP_LAUNCH_GET),
+    /** 开启 / 关闭开机自启，返回操作后的真实状态 */
+    setLaunchAtLogin: (enabled: boolean): Promise<LaunchSettings> =>
+      ipcRenderer.invoke(IPC.APP_LAUNCH_SET, enabled)
   },
   config: {
     /** 当前是否已配置、有哪些目录 */
@@ -70,6 +76,19 @@ const api = {
     minimize: (): void => ipcRenderer.send(IPC.WINDOW_MINIMIZE),
     toggleMaximize: (): void => ipcRenderer.send(IPC.WINDOW_TOGGLE_MAXIMIZE),
     close: (): void => ipcRenderer.send(IPC.WINDOW_CLOSE)
+  },
+  nav: {
+    /**
+     * 托盘菜单要点"打开账本"时，主进程会推一个路由过来。
+     * 同样返回取消订阅函数，组件卸载必须调。
+     */
+    onGo: (handler: (path: string) => void): (() => void) => {
+      const listener = (_event: unknown, path: string): void => handler(path)
+      ipcRenderer.on(IPC.NAV_GO, listener)
+      return () => {
+        ipcRenderer.removeListener(IPC.NAV_GO, listener)
+      }
+    }
   }
 }
 

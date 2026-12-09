@@ -369,6 +369,31 @@ export function countRaids(db: Db): number {
   return row.count
 }
 
+export interface TodaySummary {
+  raidCount: number
+  /** 今日净收益：收入 - 支出，System 收支本来就没进这两项 */
+  netTotal: number
+}
+
+/**
+ * 今日汇总，托盘菜单用。
+ *
+ * `started_at` 在库里同时存在两种格式：解析出来的 `2026-12-07T20:43:37+08:00`
+ * 和兜底的 `...Z`。直接比字符串会把时区不同的行排错位，所以两边都过 `datetime()`，
+ * 让 SQLite 归一成 UTC 再比。日期边界由调用方按本地时区算好传进来。
+ */
+export function getTodaySummary(db: Db, dayStartIso: string): TodaySummary {
+  return db
+    .prepare(
+      `SELECT COUNT(*) AS "raidCount",
+              COALESCE(SUM(net_total), 0) AS "netTotal"
+       FROM raids
+       WHERE status != 'excluded'
+         AND datetime(started_at) >= datetime(?)`
+    )
+    .get(dayStartIso) as TodaySummary
+}
+
 /**
  * 解析失败也要留痕：否则「没记上」和「没扫到」在日志里分不开。
  * 这条自身失败只打 console——不能因为记不上日志再崩一次。

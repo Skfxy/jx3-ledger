@@ -3,14 +3,22 @@ import { join } from 'node:path'
 import { APP_ID } from '@shared/constants'
 import { registerIpc } from '@main/ipc'
 import { notifyLedgerChanged } from '@main/ipc/ledger'
-import { createMainWindow, getMainWindow } from '@main/window'
+import {
+  createMainWindow,
+  isTrayAvailable,
+  markQuitting,
+  showMainWindow
+} from '@main/window'
 import { closeDatabase, getDatabaseHandle, initDatabase } from '@main/database/runtime'
 import { readConfig, summarize } from '@main/services/app-config'
 import { collector } from '@main/services/collector'
 import { locateMyData } from '@main/services/game-dir'
+import { startGamePolling, stopGamePolling } from '@main/services/game-process'
 import { backfillArchives, setDatabaseProvider } from '@main/services/importer'
 import { initLogger, logError } from '@main/services/logger'
+import { shouldStartHidden } from '@main/services/startup'
 import { ensureDataDirs } from '@main/services/storage-dirs'
+import { createTray, destroyTray, notifyGameStarted } from '@main/services/tray'
 
 // userData 目录必须显式钉死：dev 模式下 app.getName() 是 "Electron"，
 // 打包后才是产品名，不钉就会出现「同一个用户两套账本库」。
@@ -34,17 +42,18 @@ process.on('unhandledRejection', (reason) => {
   logError('main-unhandled-rejection', reason)
 })
 
-// 单实例：第二个实例启动时唤起已有窗口，而不是再开一个
+// 开机自启拉起的实例带 --hidden：窗口照建但不显示，托盘点开是秒开
+const startHidden = shouldStartHidden(process.argv)
+
+// 单实例：第二个实例启动时唤起已有窗口，而不是再开一个。
+// 注意这里必须真的 show——用户双击图标是他"要看见窗口"的唯一信号，
+// 不能因为那边是 --hidden 启动的就一直不露脸。
 const gotLock = app.requestSingleInstanceLock()
 if (!gotLock) {
   app.quit()
 } else {
   app.on('second-instance', () => {
-    const win = getMainWindow()
-    if (!win) return
-    if (win.isMinimized()) win.restore()
-    win.show()
-    win.focus()
+    showMainWindow()
   })
 }
 
@@ -53,7 +62,27 @@ app.setAppUserModelId(APP_ID)
 
 app.whenReady().then(() => {
   registerIpc()
-  createMainWindow()
+  createMainWindow({ show: !startHidden })
+
+  // 托盘：失败时内部已把 trayAvailable 置 false，关窗会退回真退出
+  const trayReady = createTray({
+    onQuit: () => {
+      markQuitting()
+      app.quit()
+    }
+  })
+  if (!trayReady) {
+    logError('tray', new Error('托盘创建失败，本次关窗将直接退出'))
+  }
+
+  // 游戏进程轮询：只用来提示，不参与记账
+  startGamePolling({
+    onRunningChange: (running) => {
+      if (!running) return
+      console.info('[game-process] 检测到剑网三已启动')
+      notifyGameStarted()
+    }
+  })
 
   // 先起窗口再初始化数据库：库坏了也要让用户看见错误提示，而不是白屏。
   // 是否建库由"有没有配过游戏目录"决定——未配置时连库文件都不创建。
@@ -88,11 +117,20 @@ app.whenReady().then(() => {
   })
 })
 
+// 退出前统一置标志：window 的 close 处理器靠它区分"藏起来"和"真退出"
+app.on('before-quit', () => {
+  markQuitting()
+})
+
 app.on('will-quit', () => {
+  stopGamePolling()
+  destroyTray()
   collector.stop()
   closeDatabase()
 })
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit()
+  if (process.platform === 'darwin') return
+  // 托盘在就该继续在后台跑；托盘没建起来则退出，不留一个看不见的进程
+  if (!isTrayAvailable()) app.quit()
 })

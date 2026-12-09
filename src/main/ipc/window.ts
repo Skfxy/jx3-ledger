@@ -15,6 +15,8 @@ export function registerWindowIpc(): void {
     else win.maximize()
   })
 
+  // 标题栏的 × 只是把窗口收起来：进程、监听、轮询都要继续。
+  // 真退出走托盘菜单，那里会先 markQuitting()。
   ipcMain.on(IPC.WINDOW_CLOSE, () => {
     getMainWindow()?.close()
   })

@@ -303,3 +303,17 @@ export interface BackfillProgress {
   failed: number
   message?: string
 }
+
+/**
+ * 开机自启状态。
+ *
+ * 一律从 `app.getLoginItemSettings()` 现读：注册表被清理、用户手动删掉启动项，
+ * 本地标志位都会变成谎言。
+ */
+export interface LaunchSettings {
+  /** 开发模式下 execPath 是 electron.exe，注册进去等于开机启动一个空 Electron */
+  supported: boolean
+  openAtLogin: boolean
+  /** 不支持或读写失败的原因，直接显示在开关下方 */
+  reason?: string
+}

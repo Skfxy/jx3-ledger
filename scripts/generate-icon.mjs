@@ -136,10 +136,10 @@ function chunk(type, data) {
   return Buffer.concat([length, typeBuf, data, crcBuf])
 }
 
-function encodePng(rgba) {
+function encodePng(rgba, size = SIZE) {
   const ihdr = Buffer.alloc(13)
-  ihdr.writeUInt32BE(SIZE, 0)
-  ihdr.writeUInt32BE(SIZE, 4)
+  ihdr.writeUInt32BE(size, 0)
+  ihdr.writeUInt32BE(size, 4)
   ihdr.writeUInt8(8, 8) // 位深
   ihdr.writeUInt8(6, 9) // RGBA
   ihdr.writeUInt8(0, 10)
@@ -147,9 +147,9 @@ function encodePng(rgba) {
   ihdr.writeUInt8(0, 12)
 
   // 每行前加一个 filter 字节（0 = None）
-  const stride = SIZE * 4
-  const raw = Buffer.alloc((stride + 1) * SIZE)
-  for (let y = 0; y < SIZE; y++) {
+  const stride = size * 4
+  const raw = Buffer.alloc((stride + 1) * size)
+  for (let y = 0; y < size; y++) {
     raw[y * (stride + 1)] = 0
     Buffer.from(rgba.buffer, y * stride, stride).copy(raw, y * (stride + 1) + 1)
   }
@@ -160,6 +160,39 @@ function encodePng(rgba) {
     chunk('IDAT', deflateSync(raw, { level: 9 })),
     chunk('IEND', Buffer.alloc(0))
   ])
+}
+
+/**
+ * 从已成形的画布再做一次整数倍降采样。
+ * 托盘图标只有 16～32 px，直接塞 256 px 会被系统缩放糊成一团。
+ */
+function resizeTo(canvas, from, to) {
+  const out = makeCanvas(to)
+  const scale = from / to
+  const n = scale * scale
+  for (let y = 0; y < to; y++) {
+    for (let x = 0; x < to; x++) {
+      let r = 0
+      let g = 0
+      let b = 0
+      let a = 0
+      for (let sy = 0; sy < scale; sy++) {
+        for (let sx = 0; sx < scale; sx++) {
+          const i = ((y * scale + sy) * from + (x * scale + sx)) * 4
+          r += canvas[i]
+          g += canvas[i + 1]
+          b += canvas[i + 2]
+          a += canvas[i + 3]
+        }
+      }
+      const o = (y * to + x) * 4
+      out[o] = r / n
+      out[o + 1] = g / n
+      out[o + 2] = b / n
+      out[o + 3] = a / n
+    }
+  }
+  return out
 }
 
 function wrapIco(png) {
@@ -181,11 +214,21 @@ function wrapIco(png) {
   return Buffer.concat([header, entry, png])
 }
 
-const png = encodePng(downsample(draw()))
+const canvas = downsample(draw())
+const png = encodePng(canvas)
 const ico = wrapIco(png)
 const target = resolve('build/icon.ico')
 mkdirSync(dirname(target), { recursive: true })
 writeFileSync(target, ico)
 writeFileSync(resolve('build/icon.png'), png)
 
-console.log(`icon.ico 生成完成：${ico.length} 字节（PNG 帧 ${png.length} 字节）`)
+// 托盘图标：32×32，打包时经 extraResources 放到 resources/tray.png
+const TRAY_SIZE = 32
+const trayPng = encodePng(resizeTo(canvas, SIZE, TRAY_SIZE), TRAY_SIZE)
+mkdirSync(resolve('resources'), { recursive: true })
+writeFileSync(resolve('resources/tray.png'), trayPng)
+
+console.log(
+  `icon.ico 生成完成：${ico.length} 字节（PNG 帧 ${png.length} 字节）；` +
+    `tray.png ${TRAY_SIZE}×${TRAY_SIZE}，${trayPng.length} 字节`
+)

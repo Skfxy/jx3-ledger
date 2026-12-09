@@ -8,6 +8,7 @@ import type { ParsedAccount, ParsedArchive, ParsedLoot } from '@main/services/gk
 import {
   countRaids,
   getLedgerSummary,
+  getTodaySummary,
   hasContentHash,
   importArchive,
   listRaids,
@@ -326,6 +327,56 @@ describe('冲突裁决', () => {
       .prepare('SELECT status FROM raids ORDER BY id')
       .all() as Array<{ status: string }>
     expect(statuses.every((row) => row.status === 'draft')).toBe(true)
+  })
+})
+
+describe('getTodaySummary', () => {
+  /** 12-09 00:00 (UTC+8) 的 UTC 表示，托盘那边就是这么算日期边界的 */
+  const DAY_START = '2026-12-08T16:00:00.000Z'
+
+  function setStartedAt(db: DatabaseHandle, id: number, startedAt: string): void {
+    db.db.prepare('UPDATE raids SET started_at = ? WHERE id = ?').run(startedAt, id)
+  }
+
+  it('只算今天且未排除的场次', () => {
+    const db = makeDb()
+    const first = importArchive(db.db, archive(), meta())
+    const second = importArchive(
+      db.db,
+      // 换地图避开 ±2h 冲突裁决，否则后一场会把前一场标 excluded
+      archive({ bufferHash: 'hash-2', dungeonName: '冷龙峰' }),
+      meta({ contentHash: 'hash-2', sourcePath: 'G:\\...\\b.gkp.jx3dat' })
+    )
+    expect(first.status).toBe('success')
+    expect(second.status).toBe('success')
+
+    // 一场今天（带 +08:00 偏移），一场昨天
+    setStartedAt(db, (first as { raidId: number }).raidId, '2026-12-09T07:00:00+08:00')
+    setStartedAt(db, (second as { raidId: number }).raidId, '2026-12-08T10:00:00+08:00')
+
+    const summary = getTodaySummary(db.db, DAY_START)
+    expect(summary.raidCount).toBe(1)
+    expect(summary.netTotal).toBe(1200)
+  })
+
+  it('带 Z 的 ISO 与带 +08:00 的能落在同一个比较口径里', () => {
+    const db = makeDb()
+    const outcome = importArchive(db.db, archive(), meta())
+    setStartedAt(db, (outcome as { raidId: number }).raidId, '2026-12-09T05:00:00.000Z')
+
+    expect(getTodaySummary(db.db, DAY_START).raidCount).toBe(1)
+  })
+
+  it('excluded 的场次不计入，今天没有场次时返回 0', () => {
+    const db = makeDb()
+    const outcome = importArchive(db.db, archive(), meta())
+    setStartedAt(db, (outcome as { raidId: number }).raidId, '2026-12-09T07:00:00+08:00')
+    expect(getTodaySummary(db.db, DAY_START).raidCount).toBe(1)
+
+    db.db.prepare("UPDATE raids SET status = 'excluded'").run()
+    const summary = getTodaySummary(db.db, DAY_START)
+    expect(summary.raidCount).toBe(0)
+    expect(summary.netTotal).toBe(0)
   })
 })
 

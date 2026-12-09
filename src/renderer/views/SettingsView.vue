@@ -202,8 +202,35 @@ function goSetup(): void {
   void router.push({ name: 'setup' })
 }
 
+/** 开机自启：状态由主进程从系统回读，这里只负责展示与触发 */
+const launchLoading = ref(false)
+
+const launchNote = computed(() => {
+  const settings = appStore.launchSettings
+  if (!settings) return '读取中…'
+  if (!settings.supported) return settings.reason ?? '当前环境不支持开机自启'
+  if (settings.reason) return settings.reason
+  return settings.openAtLogin ? '开机后会静默进托盘，不弹窗' : '开机后需要手动启动'
+})
+
+async function onLaunchToggle(value: string | number | boolean): Promise<void> {
+  const enabled = Boolean(value)
+  launchLoading.value = true
+  try {
+    const result = await appStore.setLaunchAtLogin(enabled)
+    if (result.reason) ElMessage.warning(result.reason)
+    else ElMessage.success(enabled ? '已开启开机自启' : '已关闭开机自启')
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : String(error))
+    await appStore.loadLaunchSettings()
+  } finally {
+    launchLoading.value = false
+  }
+}
+
 onMounted(() => {
   void loadLogInfo()
+  void appStore.loadLaunchSettings()
 })
 </script>
 
@@ -332,6 +359,30 @@ onMounted(() => {
 
     <section class="block">
       <div class="block-head">
+        <h3 class="block-title">启动与托盘</h3>
+      </div>
+
+      <p class="note">
+        关掉主窗口只是收进托盘，进程、文件监听和游戏检测都继续跑。要真正退出，用托盘图标右键菜单里的「退出」。
+      </p>
+
+      <div class="launch-row">
+        <div class="launch-text">
+          <span class="launch-label">开机自启</span>
+          <span class="note">{{ launchNote }}</span>
+        </div>
+        <el-switch
+          data-testid="launch-switch"
+          :model-value="appStore.launchSettings?.openAtLogin ?? false"
+          :disabled="!appStore.launchSettings?.supported || launchLoading"
+          :loading="launchLoading"
+          @change="onLaunchToggle"
+        />
+      </div>
+    </section>
+
+    <section class="block">
+      <div class="block-head">
         <h3 class="block-title">数据目录</h3>
         <div class="dir-actions">
           <el-button size="small" :disabled="!dataDirPath" @click="openDataFolder">打开数据目录</el-button>
@@ -449,6 +500,28 @@ onMounted(() => {
 
 .tip {
   max-width: 760px;
+}
+
+.launch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  max-width: 760px;
+  padding: 10px 12px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 8px;
+}
+
+.launch-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.launch-label {
+  font-size: 13px;
+  color: var(--el-text-color-primary);
 }
 
 .alert-body {

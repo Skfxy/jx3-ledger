@@ -11,6 +11,10 @@ export const IPC = {
   APP_GET_INFO: 'app:get-info',
   /** 打开外部链接 / 目录（后续用于"打开源文件所在目录"） */
   APP_OPEN_PATH: 'app:open-path',
+  /** 开机自启：读取系统真实状态 */
+  APP_LAUNCH_GET: 'app:launch-get',
+  /** 开机自启：开启 / 关闭 */
+  APP_LAUNCH_SET: 'app:launch-set',
 
   /** 配置：读取当前配置摘要（是否已配置、目录列表） */
   CONFIG_GET: 'config:get',
@@ -43,7 +47,10 @@ export const IPC = {
   /** 窗口：最大化 / 还原切换 */
   WINDOW_TOGGLE_MAXIMIZE: 'window:toggle-maximize',
   /** 窗口：关闭 */
-  WINDOW_CLOSE: 'window:close'
+  WINDOW_CLOSE: 'window:close',
+
+  /** 导航：主进程要求渲染层跳到某个路由（托盘菜单用） */
+  NAV_GO: 'nav:go'
 } as const
 
 export type IpcChannel = (typeof IPC)[keyof typeof IPC]
