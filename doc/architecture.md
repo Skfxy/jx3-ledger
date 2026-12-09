@@ -119,7 +119,7 @@ interface GameDir {
       ↓
 [6] normalize    字段别名容错、类型收敛、过滤 bDelete
       ↓
-[7] dedupe       import_key / content_hash 查重
+[7] dedupe       content_hash / signature 查重（详见 §8）
       ↓
 [8] assemble     记录 → 场次（raids）+ 明细（loot / accounts）
       ↓ 事务写入
@@ -264,15 +264,21 @@ const FIELD_ALIASES = {
 | 情况 | 处理 |
 |---|---|
 | 无同角色、同地图、时间相近（±2h）的场次 | 新建场次 |
-| 已有同 `content_hash` 场次 | 跳过（重复导入） |
-| 已有场次但 content_hash 不同、时间重叠 | 保留记录数更多的，另一个标记 `duplicate` 并关联 |
-| `current.gkp` 触发（非归档） | 新建 `draft` 场次，不下结论，等归档文件到来后合并 |
+| 已有同 `content_hash` 场次 | 跳过（`import_logs` 记 `duplicate`） |
+| 已有场次但 content_hash 不同、时间重叠 | 保留明细更多的一份，明细少的置 `status='excluded'` + `note` 说明；**不自动合并明细** |
+| `current.gkp`（非归档） | 一律不入库（INV-13）：随时会被改写，只等归档落地 |
+
+两个键的分工（001 只有 `import_key`，002 拆开）：
+
+- `content_hash` = `sha1(归档原始字节)`，一行的身份。**不用解码后的文本**——Binary 容器解出来 `text` 是空串，全都会撞成 `sha1('')`。
+- `signature` = `sha1(源文件路径 + '|' + content_hash)`，判断"这份文件处理过没有"。
+- `import_key` = `sha1(signature + '|' + 尝试时间 + uuid)`，每次尝试唯一，让 `import_logs` 能留下完整历史（同一文件扫三次 = 1 success + 2 duplicate）。
 
 汇总值计算（写 `raids.income_total` / `expense_total` / `net_total`）：
 
 ```
-income_total  = Σ raid_accounts(character = 本角色, direction = income)
-expense_total = Σ raid_accounts(character = 本角色, direction = expense)
+income_total  = Σ raid_accounts(character = 本角色, direction = income, kind != 'system')
+expense_total = Σ raid_accounts(character = 本角色, direction = expense, kind != 'system')
 net_total     = income_total - expense_total
 ```
 
@@ -323,10 +329,11 @@ net_total     = income_total - expense_total
 
 应用启动时（含崩溃重启）执行一次对账：
 
-1. 全量扫描 `gkp/` 目录，收集所有归档文件的 `content_hash`
-2. 与 `import_logs` 比对，找出未导入的
-3. 按时间顺序补导入
-4. 对 `status='draft'` 且超过 24 小时未处理、也找不到对应归档的场次，提示用户确认或删除
+1. 全量扫描 `gkp/` 目录，按 mtime 从旧到新排出全部归档（`current` 排除）
+2. 逐个算字节 sha1，先查 `raids.content_hash`：命中即跳过，**不解析**（1000 份里绝大多数是已导入的，解析比哈希贵两个数量级）
+3. 未命中的才解析 → 事务入库
+4. 每 20 份 `setImmediate` 让出事件循环；总预算 5 分钟，超了停下记日志，下次启动接着补
+5. 对 `status='draft'` 且超过 24 小时未处理、也找不到对应归档的场次，提示用户确认或删除
 
 这一步保证"工具没开的时候打的副本也不会漏"。
 
