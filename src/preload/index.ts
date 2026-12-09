@@ -82,6 +82,9 @@ const api = {
     /** 把 mergeId 整场并入 keepId；返回失败原因给界面直接显示 */
     merge: (keepId: number, mergeId: number): Promise<EditResult> =>
       ipcRenderer.invoke(IPC.LEDGER_MERGE, keepId, mergeId),
+    /** 行内改账：把一场的收入或支出改成新值（单位金） */
+    adjust: (raidId: number, field: 'income' | 'expense', value: number): Promise<EditResult> =>
+      ipcRenderer.invoke(IPC.LEDGER_ADJUST, raidId, field, value),
     /** 从一场里拆出所选明细，新建一条草稿场次 */
     split: (raidId: number, lootIds: number[], accountIds: number[]): Promise<EditResult> =>
       ipcRenderer.invoke(IPC.LEDGER_SPLIT, raidId, lootIds, accountIds),

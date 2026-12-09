@@ -16,6 +16,12 @@ type Db = Database.Database
 /** 可合并的时间窗：同角色、同地图、开始时间相差不超过 2 小时（OQ-9 保持 2h） */
 export const MERGE_WINDOW_MS = 2 * 60 * 60 * 1000
 
+/** 行内改账只能改这两个数：净额是算出来的，不单独给入口 */
+export type AdjustField = 'income' | 'expense'
+
+/** 单场金额上限：拦的是手滑多打几位，不是业务规则 */
+const MAX_ADJUST_AMOUNT = 1_000_000_000
+
 interface RaidRow {
   id: number
   character_id: number
@@ -57,7 +63,28 @@ interface SplitSnapshot {
   accounts: RawDetailRow[]
 }
 
-type Snapshot = MergeSnapshot | SplitSnapshot
+/**
+ * 改金额快照：改之前的三个总额 + 状态 + 锁位。
+ *
+ * 撤销直接把三个数覆盖回去，不重算——`before` 里的数可能是上一次手改的结果，
+ * 重算只会算出明细的和，反而把用户的第二次修改也一起抹掉。
+ */
+interface AdjustSnapshot {
+  op: 'adjust'
+  raidId: number
+  field: AdjustField
+  from: number
+  to: number
+  before: {
+    income: number
+    expense: number
+    net: number
+    status: string
+    locked: number
+  }
+}
+
+type Snapshot = MergeSnapshot | SplitSnapshot | AdjustSnapshot
 
 const KIND_TEXT: Record<string, string> = {
   salary: '工资',
@@ -244,6 +271,8 @@ export function splitRaid(
         db.prepare('UPDATE raid_accounts SET raid_id = ? WHERE id = ?').run(newId, row.id)
       }
 
+      // 拆分是结构性操作：明细都换过一轮了，旧的人工锁没有意义
+      db.prepare('UPDATE raids SET totals_locked = 0 WHERE id = ?').run(raidId)
       recomputeTotals(db, raidId)
       recomputeTotals(db, newId)
 
@@ -262,6 +291,87 @@ export function splitRaid(
         newId,
         movedLoot: loot.map((row) => row.id),
         movedAccounts: accounts.map((row) => row.id)
+      })
+    })()
+
+    return { ok: true, logId, raidId }
+  } catch (error) {
+    return fail(error)
+  }
+}
+
+/**
+ * 行内改账：把一个场次的收入或支出改成用户给的值（E02-S4）。
+ *
+ * 为什么直接改总额而不是插一条调整明细：明细里的金额只能是非负数，
+ * 收入从 2000 改到 1500 拿不出任何一条明细来解释这 -500。
+ * 所以改完置 `totals_locked = 1`，`recomputeTotals()` 见到锁就跳过，
+ * 用户改过的数不会被下一次导入或拆分悄悄改回去。
+ */
+export function adjustRaidTotals(
+  db: Db,
+  raidId: number,
+  field: AdjustField,
+  value: number
+): EditResult {
+  if (field !== 'income' && field !== 'expense') return { ok: false, reason: '只能改收入或支出' }
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+    return { ok: false, reason: '金额必须是不小于 0 的数字' }
+  }
+  if (value > MAX_ADJUST_AMOUNT) {
+    return { ok: false, reason: '金额大得不像话，确认一下是不是多打了几位' }
+  }
+
+  const raid = db
+    .prepare(
+      `SELECT id, income_total AS income, expense_total AS expense, net_total AS net,
+              status, totals_locked AS locked
+       FROM raids WHERE id = ?`
+    )
+    .get(raidId) as
+    | { id: number; income: number; expense: number; net: number; status: string; locked: number }
+    | undefined
+  if (!raid) return { ok: false, reason: '场次不存在，可能已被删除' }
+  if (raid.status === 'excluded') return { ok: false, reason: '已排除的场次不改金额' }
+
+  // 金额保留两位，避免浮点尾巴写进库
+  const amount = Math.round(value * 100) / 100
+  const current = field === 'income' ? raid.income : raid.expense
+  if (amount === current) return { ok: false, reason: '金额没有变化' }
+
+  const income = field === 'income' ? amount : raid.income
+  const expense = field === 'expense' ? amount : raid.expense
+
+  try {
+    const logId = db.transaction((): number => {
+      db.prepare(
+        `UPDATE raids
+         SET income_total = ?, expense_total = ?, net_total = ?,
+             status = 'confirmed', totals_locked = 1, updated_at = ?
+         WHERE id = ?`
+      ).run(income, expense, income - expense, nowIso(), raidId)
+
+      const before: AdjustSnapshot = {
+        op: 'adjust',
+        raidId,
+        field,
+        from: current,
+        to: amount,
+        before: {
+          income: raid.income,
+          expense: raid.expense,
+          net: raid.net,
+          status: raid.status,
+          locked: raid.locked
+        }
+      }
+
+      return writeEditLog(db, 'raids', raidId, before, {
+        op: 'adjust',
+        raidId,
+        field,
+        from: current,
+        to: amount
       })
     })()
 
@@ -314,7 +424,7 @@ export function undoEdit(db: Db, logId: number): EditResult {
   } catch {
     return { ok: false, reason: '这条记录的原始数据已损坏，无法撤销' }
   }
-  if (snapshot.op !== 'merge' && snapshot.op !== 'split') {
+  if (snapshot.op !== 'merge' && snapshot.op !== 'split' && snapshot.op !== 'adjust') {
     return { ok: false, reason: '这条记录不是可撤销的改账操作' }
   }
 
@@ -334,7 +444,7 @@ export function undoEdit(db: Db, logId: number): EditResult {
         restoreRaid(db, snapshot.keepId, snapshot.keep)
         recomputeTotals(db, snapshot.keepId)
         recomputeTotals(db, snapshot.mergeId)
-      } else {
+      } else if (snapshot.op === 'split') {
         const leftover =
           Number(
             (db.prepare('SELECT COUNT(*) AS n FROM raid_loot WHERE raid_id = ?').get(snapshot.newId) as {
@@ -361,13 +471,35 @@ export function undoEdit(db: Db, logId: number): EditResult {
         }
         db.prepare('DELETE FROM raids WHERE id = ?').run(snapshot.newId)
         restoreRaid(db, snapshot.sourceId, snapshot.source)
+        db.prepare('UPDATE raids SET totals_locked = 0 WHERE id = ?').run(snapshot.sourceId)
         recomputeTotals(db, snapshot.sourceId)
+      } else {
+        // 改金额的撤销：把三个数原样覆盖回去，不重算——before 可能就是上一次手改的结果
+        db.prepare(
+          `UPDATE raids
+           SET income_total = ?, expense_total = ?, net_total = ?,
+               status = ?, totals_locked = ?, updated_at = ?
+           WHERE id = ?`
+        ).run(
+          snapshot.before.income,
+          snapshot.before.expense,
+          snapshot.before.net,
+          snapshot.before.status,
+          snapshot.before.locked,
+          nowIso(),
+          snapshot.raidId
+        )
       }
 
       markUndone(db, logId)
     })()
 
-    const raidId = snapshot.op === 'merge' ? snapshot.keepId : snapshot.sourceId
+    const raidId =
+      snapshot.op === 'merge'
+        ? snapshot.keepId
+        : snapshot.op === 'split'
+          ? snapshot.sourceId
+          : snapshot.raidId
     return { ok: true, logId, raidId }
   } catch (error) {
     return fail(error)
@@ -454,6 +586,20 @@ export function listRecentEdits(db: Db, limit = 20): EditLogEntry[] {
       snapshot = JSON.parse(row.beforeJson) as Snapshot
     } catch {
       return []
+    }
+    if (snapshot.op === 'adjust') {
+      const label = snapshot.field === 'income' ? '收入' : '支出'
+      return [
+        {
+          id: row.id,
+          op: 'adjust',
+          summary: `把场次 #${snapshot.raidId} 的${label}从 ${snapshot.from.toLocaleString(
+            'zh-CN'
+          )} 改成 ${snapshot.to.toLocaleString('zh-CN')}`,
+          createdAt: row.createdAt,
+          undone: isUndone(db, row.id)
+        }
+      ]
     }
     if (snapshot.op !== 'merge' && snapshot.op !== 'split') return []
 

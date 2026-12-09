@@ -73,6 +73,14 @@ const editsOpen = ref(false)
 const tableRef = ref<TableInstance>()
 
 /**
+ * 行内改账（E02-S4）：同时只允许编辑一个格子。
+ * 编辑值用字符串存，才分得清「清空」和「0」——这两个的后果完全不同。
+ */
+const editing = ref<{ id: number; field: 'income' | 'expense' } | null>(null)
+const editValue = ref('')
+const saving = ref(false)
+
+/**
  * 支出明细按场次缓存：展开一次就够，反复折叠不再打主进程。
  * 每次重新查询账本都清掉——行上的金额可能已经变了，旧明细不能再拿来解释新金额。
  */
@@ -282,6 +290,64 @@ function hasExpenseData(id: number): boolean {
 
 function expenseItems(id: number): RaidExpenseItem[] {
   return expenses.value[id]?.items ?? MOCK_EXPENSES[id]?.items ?? []
+}
+
+function isEditing(row: LedgerRowData, field: 'income' | 'expense'): boolean {
+  return editing.value?.id === row.id && editing.value.field === field
+}
+
+/** 已排除的场次不改金额：它本来就不进统计，改它等于把矛盾藏起来 */
+function canAdjust(row: LedgerRowData): boolean {
+  return canEdit.value && row.status !== 'excluded'
+}
+
+function startEdit(row: LedgerRowData, field: 'income' | 'expense'): void {
+  if (!canAdjust(row)) return
+  editing.value = { id: row.id, field }
+  editValue.value = String(field === 'income' ? row.income : row.expense)
+}
+
+function cancelEdit(): void {
+  editing.value = null
+  editValue.value = ''
+}
+
+async function commitEdit(): Promise<void> {
+  const target = editing.value
+  if (!target || saving.value) return
+
+  const raw = editValue.value.trim().replace(/,/g, '')
+  // 只认非负数字：`-100`、`12a`、空串一律不提交，也不清掉用户已经打的字
+  if (raw === '' || !/^\d+(\.\d+)?$/.test(raw)) {
+    ElMessage.warning('填一个不小于 0 的数字')
+    return
+  }
+  const value = Number(raw)
+  if (!Number.isFinite(value) || value < 0) {
+    ElMessage.warning('填一个不小于 0 的数字')
+    return
+  }
+
+  // 先把编辑态收掉：Enter 与 blur 会连着触发两次，这里不给第二次机会
+  editing.value = null
+  saving.value = true
+  try {
+    const result = await window.electronAPI.ledger.adjust(target.id, target.field, value)
+    if (!result.ok) {
+      ElMessage.error(result.reason)
+      // 失败退回编辑态：用户不用重新点一遍铅笔
+      editing.value = target
+      return
+    }
+    ElMessage.success('已保存')
+    await load()
+  } catch (error) {
+    console.error('[ledger] 修改金额失败:', error)
+    ElMessage.error('保存失败，详情见日志')
+    editing.value = target
+  } finally {
+    saving.value = false
+  }
 }
 
 function selectableRow(row: LedgerRowData): boolean {
@@ -563,7 +629,7 @@ function goSetup(): void {
           </template>
         </el-table-column>
 
-        <el-table-column label="角色分类" width="92">
+        <el-table-column label="角色分类" width="84">
           <template #default="{ row }">
             <span class="school">
               <i class="school-dot" :style="{ backgroundColor: visualOf(row).color }" />
@@ -613,30 +679,78 @@ function goSetup(): void {
           </template>
         </el-table-column>
 
-        <el-table-column prop="income" label="个人收入" width="100" align="right" sortable="custom">
+        <el-table-column prop="income" label="个人收入" width="104" align="right" sortable="custom">
           <template #default="{ row }">
-            <span class="mono">{{ gold(row.income) }}</span>
+            <div v-if="isEditing(row, 'income')" class="cell-editor">
+              <el-input
+                v-model="editValue"
+                size="small"
+                autofocus
+                :disabled="saving"
+                data-testid="income-input"
+                @keyup.enter="commitEdit"
+                @keyup.esc="cancelEdit"
+                @blur="commitEdit"
+              />
+            </div>
+            <div v-else class="cell-money">
+              <span class="mono">{{ gold(row.income) }}</span>
+              <el-icon
+                v-if="canAdjust(row)"
+                class="pencil"
+                data-testid="income-edit"
+                @click="startEdit(row, 'income')"
+              >
+                <EditPen />
+              </el-icon>
+            </div>
           </template>
         </el-table-column>
 
         <el-table-column
           prop="expense"
           label="个人支出"
-          width="100"
+          width="104"
           align="right"
           sortable="custom"
         >
           <template #default="{ row }">
-            <el-tooltip
-              v-if="row.expense > 0"
-              content="点开看这笔钱买到了什么"
-              placement="top"
-            >
-              <span class="mono expense-link" data-testid="expense-toggle" @click="toggleExpense(row)">
-                {{ gold(row.expense) }}
-              </span>
-            </el-tooltip>
-            <span v-else class="mono dim">{{ gold(row.expense) }}</span>
+            <div v-if="isEditing(row, 'expense')" class="cell-editor">
+              <el-input
+                v-model="editValue"
+                size="small"
+                autofocus
+                :disabled="saving"
+                data-testid="expense-input"
+                @keyup.enter="commitEdit"
+                @keyup.esc="cancelEdit"
+                @blur="commitEdit"
+              />
+            </div>
+            <div v-else class="cell-money">
+              <el-tooltip
+                v-if="row.expense > 0"
+                content="点开看这笔钱买到了什么"
+                placement="top"
+              >
+                <span
+                  class="mono expense-link"
+                  data-testid="expense-toggle"
+                  @click="toggleExpense(row)"
+                >
+                  {{ gold(row.expense) }}
+                </span>
+              </el-tooltip>
+              <span v-else class="mono dim">{{ gold(row.expense) }}</span>
+              <el-icon
+                v-if="canAdjust(row)"
+                class="pencil"
+                data-testid="expense-edit"
+                @click="startEdit(row, 'expense')"
+              >
+                <EditPen />
+              </el-icon>
+            </div>
           </template>
         </el-table-column>
 
@@ -648,7 +762,7 @@ function goSetup(): void {
           </template>
         </el-table-column>
 
-        <el-table-column label="账本状态" width="104" align="center">
+        <el-table-column label="账本状态" width="96" align="center">
           <template #default="{ row }">
             <div class="source">
               <span class="source-main">
@@ -662,7 +776,7 @@ function goSetup(): void {
           </template>
         </el-table-column>
 
-        <el-table-column label="" width="72" align="center">
+        <el-table-column label="" width="64" align="center">
           <template #default="{ row }">
             <el-tooltip content="拆出明细成新场次" placement="top">
               <span>
@@ -1048,6 +1162,50 @@ function goSetup(): void {
   cursor: pointer;
   border-bottom: 1px dashed currentColor;
   line-height: 1.4;
+}
+
+.cell-money {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  width: 100%;
+  /* 给绝对定位的铅笔让开位置，否则悬停时会盖住最后一位数字 */
+  padding-right: 16px;
+}
+
+/* 铅笔常驻但压得很淡：全透明会让用户永远发现不了这里能改。
+   绝对定位是为了不占列宽——金额列加宽 12px 就够把行尾的操作按钮挤出屏幕。 */
+.pencil {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  flex: none;
+  font-size: 12px;
+  color: var(--el-text-color-placeholder);
+  cursor: pointer;
+  opacity: 0.45;
+  transition:
+    opacity 120ms ease,
+    color 120ms ease;
+}
+
+.table :deep(.el-table__row:hover) .pencil {
+  opacity: 1;
+}
+
+.pencil:hover {
+  color: var(--el-color-primary);
+}
+
+.cell-editor :deep(.el-input__wrapper) {
+  padding: 0 6px;
+}
+
+.cell-editor :deep(.el-input__inner) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 .expense-detail {

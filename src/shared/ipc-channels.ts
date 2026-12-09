@@ -44,6 +44,8 @@ export const IPC = {
   LEDGER_RAID_EXPENSES: 'ledger:raid-expenses',
   /** 账本：合并两场 */
   LEDGER_MERGE: 'ledger:merge',
+  /** 账本：行内改收入/支出（E02-S4） */
+  LEDGER_ADJUST: 'ledger:adjust',
   /** 账本：从一场里拆出所选明细 */
   LEDGER_SPLIT: 'ledger:split',
   /** 账本：撤销一次改账 */

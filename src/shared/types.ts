@@ -419,7 +419,7 @@ export interface RaidExpenses {
 /** 操作记录一条，用于「最近操作」列表与撤销 */
 export interface EditLogEntry {
   id: number
-  op: 'merge' | 'split' | 'unknown'
+  op: 'merge' | 'split' | 'adjust' | 'unknown'
   /** 给人看的一句话，主进程拼好，渲染层不自己拼 */
   summary: string
   createdAt: string

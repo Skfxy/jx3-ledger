@@ -8,6 +8,7 @@ import type { DatabaseHandle } from '@main/database/connect'
 import { backfillArchives, importSnapshot, setDatabaseProvider } from '@main/services/importer'
 import type { Snapshot } from '@main/services/gkp-watcher'
 import { countRaids, listRaids } from '@main/services/ledger-store'
+import { adjustRaidTotals } from '@main/services/ledger-edit'
 
 /**
  * 导入调度层：文件 → 库 → 补偿。
@@ -126,6 +127,31 @@ describe('backfillArchives · 启动补偿', () => {
     const stats = await backfillArchives(join(gkpDir, '..', '..', '..'))
     expect(stats.scanned).toBe(0)
     expect(stats.imported).toBe(0)
+  })
+
+  it('改过金额的场次再次导入同一文件，金额不被覆盖', async () => {
+    const db = makeDb()
+    setDatabaseProvider(() => db.db)
+    const gkpDir = makeGkpDir()
+    const root = join(gkpDir, '..', '..', '..')
+    writeArchive(gkpDir, '2026-12-07-20-00-00_洛阳之战.gkp.jx3dat', '洛阳之战', 1791532800)
+
+    await backfillArchives(root)
+    const rows = listRaids(db.db)
+    expect(rows).toHaveLength(1)
+    const raidId = rows[0].id
+
+    const adjusted = adjustRaidTotals(db.db, raidId, 'income', 2100)
+    expect(adjusted.ok).toBe(true)
+
+    const again = await backfillArchives(root)
+    expect(again.imported).toBe(0)
+
+    const after = db.db
+      .prepare('SELECT income_total AS income, totals_locked AS locked FROM raids WHERE id = ?')
+      .get(raidId) as { income: number; locked: number }
+    expect(after.income).toBe(2100)
+    expect(after.locked).toBe(1)
   })
 
   it('200 份合成归档全量导入在 40 秒内', async () => {

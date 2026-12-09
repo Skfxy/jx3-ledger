@@ -238,6 +238,12 @@ function insertAccounts(db: Db, raidId: number, archive: ParsedArchive): void {
 
 /** 汇总口径：只算非 System 的收支，System 单列，不并入总收入/总支出 */
 export function recomputeTotals(db: Db, raidId: number): void {
+  // 人工定过的金额优先：这里一旦重写，用户刚改的数字会在下一次导入/拆分里悄悄消失
+  const locked = db.prepare('SELECT totals_locked AS locked FROM raids WHERE id = ?').get(raidId) as
+    | { locked: number }
+    | undefined
+  if (locked?.locked === 1) return
+
   const row = db
     .prepare(
       `SELECT

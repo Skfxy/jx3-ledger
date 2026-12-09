@@ -82,8 +82,12 @@ describe('connectDatabase 使用真实 001_init.sql', () => {
       .all() as Array<{ version: string }>
 
     expect(statSync(dbPath).size).toBeGreaterThan(0)
-    // 001_init + 002_import_signature：二次打开不能重复执行
-    expect(versions.map((row) => row.version)).toEqual(['001_init', '002_import_signature'])
+    // 三份迁移各执行一次：二次打开不能重复执行
+    expect(versions.map((row) => row.version)).toEqual([
+      '001_init',
+      '002_import_signature',
+      '003_raid_totals_lock'
+    ])
     expect(before).toBe(1)
   })
 

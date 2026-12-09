@@ -14,6 +14,7 @@ import { getDatabaseHandle } from '@main/database/runtime'
 import { getLedgerSummary, listRaids } from '@main/services/ledger-store'
 import { listRaidExpenses, queryRaids } from '@main/services/ledger-query'
 import {
+  adjustRaidTotals,
   listRaidDetails,
   listRecentEdits,
   mergeRaids,
@@ -95,6 +96,22 @@ export function registerLedgerIpc(): void {
       return empty
     }
   })
+
+  ipcMain.handle(
+    IPC.LEDGER_ADJUST,
+    (_event, raidId: unknown, field: unknown, value: unknown): EditResult => {
+      const db = getDatabaseHandle()?.db
+      if (!db) return { ok: false, reason: '数据库还没就绪' }
+      if (!isId(raidId)) return { ok: false, reason: '参数不合法' }
+      if (field !== 'income' && field !== 'expense') return { ok: false, reason: '参数不合法' }
+      if (typeof value !== 'number' || !Number.isFinite(value)) {
+        return { ok: false, reason: '金额必须是不小于 0 的数字' }
+      }
+      const result = adjustRaidTotals(db, raidId, field, value)
+      if (result.ok) notifyLedgerChanged()
+      return result
+    }
+  )
 
   ipcMain.handle(IPC.LEDGER_MERGE, (_event, keepId: unknown, mergeId: unknown): EditResult => {
     const db = getDatabaseHandle()?.db
