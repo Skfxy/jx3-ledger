@@ -5,8 +5,10 @@ import type { ConfigSummary, GameDirInspection, SaveGameDirResult } from '@share
 import { clearGameDir, readConfig, setGameDir, summarize } from '@main/services/app-config'
 import { inspectGameDir, isGameDirAlive } from '@main/services/game-dir'
 import { collector } from '@main/services/collector'
+import { backfillArchives } from '@main/services/importer'
 import { logError } from '@main/services/logger'
 import { initDatabase } from '@main/database/runtime'
+import { notifyLedgerChanged } from '@main/ipc/ledger'
 import { getMainWindow } from '@main/window'
 
 /**
@@ -114,6 +116,12 @@ export function registerConfigIpc(): void {
     // 目录换了就先把旧 watcher 摘掉再挂新的，绝不允许两套监听同时跑
     if (inspection.dataDir) {
       collector.start(inspection.dataDir, baseDir())
+      // 刚配好目录时把历史归档补进来：用户配完就能看到过去的账，而不是从今天开始
+      void backfillArchives(inspection.dataDir)
+        .then((stats) => {
+          if (stats.imported > 0) notifyLedgerChanged()
+        })
+        .catch((error) => logError('backfill', error))
     } else {
       collector.reset()
     }

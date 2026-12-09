@@ -81,7 +81,9 @@ export interface ParsedArchive {
   participants: string[]
   /** 解码后的 Lua 文本（binary 容器直接给出结构时为空） */
   text: string
-  /** 解码文本的 sha1，供 E01-S7 做内容去重 */
+  /** 原始字节的 sha1：入库用的内容指纹，改名/移动都能识别成同一份 */
+  bufferHash: string
+  /** 解码文本的 sha1，只做诊断（binary 容器下会是 sha1('')） */
   textHash: string
   /** 过滤前条数，给日志看「丢了多少」 */
   rawRecordCount: number
@@ -254,6 +256,7 @@ export function parseGkpBuffer(
       accounts,
       participants: [...participants],
       text,
+      bufferHash: createHash('sha1').update(buffer).digest('hex'),
       textHash: createHash('sha1').update(text).digest('hex'),
       rawRecordCount: recordList.length,
       rawAccountCount: accountList.length,

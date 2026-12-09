@@ -1,30 +1,85 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import dayjs from 'dayjs'
+import type { LedgerRowData } from '@shared/types'
 import PageShell from '@renderer/components/PageShell.vue'
 import { useAppStore } from '@renderer/stores/app'
 import { MOCK_ROWS } from '@renderer/mocks/ledger-mock'
 import type { LedgerRow } from '@renderer/mocks/ledger-mock'
-import { xinfaVisual } from '@renderer/utils/xinfa-icons'
+import { schoolOfXinfa, xinfaVisual } from '@renderer/utils/xinfa-icons'
 
 const appStore = useAppStore()
 const router = useRouter()
 
 /**
- * 示例数据只在开发模式里默认打开：打包给测试者时账本必须是空的，
- * 否则对方会以为"这软件自己记了 9 场本"。开发态仍可用按钮来回切。
+ * 示例数据只在「开发模式 + 库里一场都没有」时自动顶上，
+ * 打包给测试者时账本必须是空的，否则对方会以为"这软件自己记了账"。开发态仍可用按钮切回来。
  */
 const isDev = import.meta.env.DEV
-const showMock = ref(isDev)
+const showMock = ref(false)
+const loading = ref(true)
+const realRows = ref<LedgerRow[]>([])
 const keyword = ref('')
 const characterFilter = ref('')
 const statusFilter = ref<'' | LedgerRow['status']>('')
 
-const characters = computed(() => Array.from(new Set(MOCK_ROWS.map((row) => row.character))))
+let unsubscribe: (() => void) | null = null
+
+/** 库里的一行 → 列表行；门派由心法反查，数据层不重复存 */
+function toRow(row: LedgerRowData): LedgerRow {
+  return {
+    id: row.id,
+    character: row.character,
+    server: row.server,
+    xinfa: row.xinfa,
+    school: schoolOfXinfa(row.xinfa),
+    dungeon: row.dungeon,
+    difficulty: row.difficulty || '—',
+    playerCount: row.playerCount,
+    income: row.income,
+    expense: row.expense,
+    net: row.net,
+    startedAt: row.startedAt,
+    status: row.status,
+    source: row.source
+  }
+}
+
+async function load(): Promise<void> {
+  loading.value = true
+  try {
+    const rows = await window.electronAPI.ledger.list()
+    realRows.value = rows.map(toRow)
+    if (realRows.value.length === 0 && isDev) showMock.value = true
+    if (realRows.value.length > 0) showMock.value = false
+  } catch (error) {
+    console.error('[ledger] 读取账本失败:', error)
+  } finally {
+    loading.value = false
+  }
+}
+
+onMounted(() => {
+  void load()
+  // 主进程导入完成（监听触发或启动补偿）后会推一次，这里只负责重新拉
+  unsubscribe = window.electronAPI.ledger.onChanged(() => {
+    void load()
+  })
+})
+
+onUnmounted(() => {
+  unsubscribe?.()
+  unsubscribe = null
+})
+
+/** 当前显示的数据集：示例态看 mock，正常态看库 */
+const baseRows = computed<LedgerRow[]>(() => (showMock.value ? MOCK_ROWS : realRows.value))
+
+const characters = computed(() => Array.from(new Set(baseRows.value.map((row) => row.character))))
 
 const rows = computed(() =>
-  MOCK_ROWS.filter((row) => {
+  baseRows.value.filter((row) => {
     if (characterFilter.value && row.character !== characterFilter.value) return false
     if (statusFilter.value && row.status !== statusFilter.value) return false
     if (keyword.value) {
@@ -78,6 +133,7 @@ function visualOf(row: LedgerRow): ReturnType<typeof xinfaVisual> {
 }
 
 const emptyText = computed(() => {
+  if (loading.value) return '正在读取账本…'
   if (!appStore.configured) return '这台机器还没告诉工具游戏装在哪，所以目前不会记录任何场次。'
   if (appStore.config?.missing) return '游戏目录已失效，重选目录后会继续记账，历史记录不受影响。'
   return '配置好了，打一场副本就会自动出现。'
@@ -279,7 +335,9 @@ function goSetup(): void {
         </ol>
 
         <el-button type="primary" @click="goSetup">去配置游戏目录</el-button>
-        <el-button v-if="isDev" link type="info" @click="showMock = true">看示例数据</el-button>
+        <el-button v-if="isDev && realRows.length === 0" link type="info" @click="showMock = true">
+          看示例数据
+        </el-button>
       </div>
     </template>
   </PageShell>

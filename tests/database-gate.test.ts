@@ -57,6 +57,6 @@ describe('未配置时开库的闸门', () => {
 
     expect(rows).toHaveLength(1)
     expect(rows[0]?.name).toBe('测试角色')
-    expect(versions).toHaveLength(1)
+    expect(versions.map((row) => row.version)).toEqual(['001_init', '002_import_signature'])
   })
 })

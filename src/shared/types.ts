@@ -252,8 +252,7 @@ export interface ErrorLogInfo {
 }
 
 /** 应用信息，供设置页与关于页展示 */
-export interface AppInfo {
-  name: string
+export interface AppInfo {  name: string
   version: string
   electron: string
   chrome: string
@@ -264,4 +263,43 @@ export interface AppInfo {
   userDataPath: string
   /** 本地数据库是否可用 */
   database: DatabaseStatus
+}
+
+/** 账本列表的一行：raids 与 characters 已 join 好，渲染层不自己拼 */
+export interface LedgerRowData {
+  id: number
+  character: string
+  server: string
+  /** 心法（characters.school）；门派由渲染层用 xinfa 反查 */
+  xinfa: string
+  dungeon: string
+  difficulty: string
+  /** 推断人数（明细里出现过的角色去重） */
+  playerCount: number
+  income: number
+  expense: number
+  net: number
+  /** ISO 8601 带本地偏移 */
+  startedAt: string
+  status: RaidStatus
+  source: RaidSource
+}
+
+/** 账本汇总：只算未排除的场次，System 收支不进这两项 */
+export interface LedgerSummary {
+  raidCount: number
+  incomeTotal: number
+  expenseTotal: number
+  netTotal: number
+}
+
+/** 启动补偿的进度，设置页/账本页可展示；不改界面也能正常跑 */
+export interface BackfillProgress {
+  phase: 'idle' | 'scanning' | 'importing' | 'done'
+  scanned: number
+  total: number
+  imported: number
+  duplicated: number
+  failed: number
+  message?: string
 }

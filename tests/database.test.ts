@@ -43,7 +43,7 @@ afterEach(() => {
     }
   }
   for (const dir of tempDirs.splice(0)) {
-    rmSync(dir, { recursive: true, force: true })
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   }
 })
 
@@ -82,8 +82,45 @@ describe('connectDatabase 使用真实 001_init.sql', () => {
       .all() as Array<{ version: string }>
 
     expect(statSync(dbPath).size).toBeGreaterThan(0)
-    expect(versions).toHaveLength(1)
+    // 001_init + 002_import_signature：二次打开不能重复执行
+    expect(versions.map((row) => row.version)).toEqual(['001_init', '002_import_signature'])
     expect(before).toBe(1)
+  })
+
+  it('001 库升级到 002：旧记录保留，signature 可写，import_key 不再是唯一索引', () => {
+    const dir = makeTempDir()
+    const dbPath = join(dir, 'jx3-ledger.db')
+    const onlyFirst = join(dir, 'migrations-001')
+    mkdirSync(onlyFirst)
+    copyFileSync(join(REAL_MIGRATIONS_DIR, '001_init.sql'), join(onlyFirst, '001_init.sql'))
+
+    const v1 = connectDatabase(dbPath, onlyFirst)
+    v1.db
+      .prepare(
+        "INSERT INTO import_logs (file_path, content_hash, import_key, status) VALUES ('a', 'h', 'k1', 'success')"
+      )
+      .run()
+    v1.close()
+
+    const v2 = connectDatabase(dbPath, REAL_MIGRATIONS_DIR)
+    handles.push(v2)
+
+    const kept = v2.db.prepare('SELECT COUNT(*) AS count FROM import_logs').get() as {
+      count: number
+    }
+    expect(kept.count).toBe(1)
+
+    // 同一 import_key 现在能插第二次（唯一约束已改成普通索引），signature 是新列
+    const insert = v2.db.prepare(
+      "INSERT INTO import_logs (file_path, content_hash, import_key, signature, status) VALUES ('a', 'h', 'k1', 's1', 'success')"
+    )
+    expect(() => insert.run()).not.toThrow()
+    expect(() => insert.run()).not.toThrow()
+
+    const uniqueIndexes = v2.db
+      .prepare("SELECT name FROM pragma_index_list('import_logs') WHERE \"unique\" = 1")
+      .all() as Array<{ name: string }>
+    expect(uniqueIndexes.map((row) => row.name)).not.toContain('idx_import_key')
   })
 
   it('迁移失败时不留下半成品表', () => {

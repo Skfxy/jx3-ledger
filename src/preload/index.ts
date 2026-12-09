@@ -7,6 +7,8 @@ import type {
   ErrorLogInfo,
   ErrorReportInput,
   GameDirInspection,
+  LedgerRowData,
+  LedgerSummary,
   SaveGameDirResult
 } from '@shared/types'
 
@@ -39,6 +41,23 @@ const api = {
   report: {
     /** 生成环境检测报告；只读游戏目录，报告落在应用数据目录 */
     generate: (): Promise<EnvReportResult> => ipcRenderer.invoke(IPC.REPORT_GENERATE)
+  },
+  ledger: {
+    /** 账本列表（已 join 角色信息） */
+    list: (): Promise<LedgerRowData[]> => ipcRenderer.invoke(IPC.LEDGER_LIST),
+    /** 账本汇总（只算未排除的场次） */
+    summary: (): Promise<LedgerSummary> => ipcRenderer.invoke(IPC.LEDGER_SUMMARY),
+    /**
+     * 订阅"账本变了"。返回取消订阅函数——组件卸载必须调，否则热更新会叠加监听。
+     * 只把回调透出去，不把 event 对象给渲染层。
+     */
+    onChanged: (handler: () => void): (() => void) => {
+      const listener = (): void => handler()
+      ipcRenderer.on(IPC.LEDGER_CHANGED, listener)
+      return () => {
+        ipcRenderer.removeListener(IPC.LEDGER_CHANGED, listener)
+      }
+    }
   },
   log: {
     /** 把一条错误交给主进程落盘，返回日志文件路径 */

@@ -2,26 +2,25 @@ import { join } from 'node:path'
 import type { CollectorState } from '@shared/types'
 import { GkpWatcher } from '@main/services/gkp-watcher'
 import type { Skip, Snapshot } from '@main/services/gkp-watcher'
-import { characterNameOf } from '@main/services/game-dir'
-import { parseGkpFile } from '@main/services/gkp-parse'
+import { importSnapshot } from '@main/services/importer'
 import { logError } from '@main/services/logger'
 
 /**
- * 采集层运行时（E01-S5 / E01-S6）。
+ * 采集层运行时（E01-S5 / E01-S6 / E01-S7）。
  *
  * 只管"什么时候开始监听、什么时候停"：配置变了、目录失效了、清配置了都走这里，
  * 保证全局最多一个 watcher，不出现两套监听抢同一批文件。
  *
- * 归档快照在这里顺手解析一次，把"容器是什么、解出多少条、降级了哪些字段"打进日志；
- * 入库（幂等、事务、冲突裁决）是 E01-S7，不在这一层做。
+ * 归档快照在这里交给导入器：解析、幂等判断、事务写库都在 E01-S7 的层里，
+ * 这里只统计结果并记日志。
  */
 class CollectorRuntime {
   private watcher: GkpWatcher | null = null
   /** 是否处于"完全没配置"的状态；和"配了但没监听"要分开 */
   private unconfigured = true
 
-  /** 解析结果的累计计数，给报告与排查用 */
-  readonly parseStats = { parsed: 0, failed: 0, warnings: 0 }
+  /** 导入结果的累计计数，给报告与排查用 */
+  readonly importStats = { imported: 0, duplicated: 0, failed: 0 }
 
   start(dataDir: string, baseDir: string): void {
     this.stop()
@@ -35,7 +34,7 @@ class CollectorRuntime {
           `[collector] 快照 ${snapshot.character}/${snapshot.fileName} ${snapshot.size}B ` +
             `hash=${snapshot.contentHash.slice(0, 8)} → ${snapshot.snapshotPath}`
         )
-        if (snapshot.isArchive) this.parseArchive(snapshot)
+        if (snapshot.isArchive) this.importArchive(snapshot)
       },
       onSkip: (skip: Skip) => {
         console.warn(`[collector] 跳过 ${skip.sourcePath}（${skip.reason}，第 ${skip.attempts} 次）`)
@@ -52,40 +51,29 @@ class CollectorRuntime {
   }
 
   /**
-   * 解析快照副本（不是游戏目录里的原文件）。
-   * current.gkp 不进这条链路：它随时会被改写，半写状态解析出来的东西只会误导。
+   * 归档 → 入库。`current.gkp` 不进这条链路：它随时会被改写，
+   * 半写状态解析出来的东西只会误导（INV-13）。
    */
-  private parseArchive(snapshot: Snapshot): void {
-    const result = parseGkpFile(snapshot.snapshotPath, {
-      character: characterNameOf(snapshot.character)
-    })
+  private importArchive(snapshot: Snapshot): void {
+    const outcome = importSnapshot(snapshot)
+    if (!outcome) return
 
-    if (!result.ok) {
-      this.parseStats.failed += 1
-      console.error(`[parse] ${snapshot.fileName} 解析失败（${result.reason}）：${result.message}`)
-      logError('parse', new Error(result.message), {
-        fileName: snapshot.fileName,
-        reason: result.reason,
-        sourcePath: snapshot.sourcePath
-      })
+    if (outcome.status === 'success') {
+      this.importStats.imported += 1
+      console.info(`[import] ${snapshot.fileName} → 场次 #${outcome.raidId}`)
+      return
+    }
+    if (outcome.status === 'duplicate') {
+      this.importStats.duplicated += 1
+      console.info(
+        `[import] ${snapshot.fileName} 重复（${outcome.reason}${outcome.raidId ? `，已有 #${outcome.raidId}` : ''}）`
+      )
       return
     }
 
-    const { archive } = result
-    this.parseStats.parsed += 1
-    this.parseStats.warnings += archive.warnings.length
-    console.info(
-      `[parse] ${archive.fileName} 容器=${archive.container} 场次=${archive.dungeonName || '未知'} ` +
-        `开始=${archive.startedAt ?? '未知'} 掉落=${archive.loot.length}/${archive.rawRecordCount} ` +
-        `收支=${archive.accounts.length}/${archive.rawAccountCount} 警告=${archive.warnings.length}`
-    )
-    if (archive.warnings.length > 0) {
-      const summary = archive.warnings
-        .slice(0, 3)
-        .map((item) => `${item.field}: ${item.detail}`)
-        .join('；')
-      console.warn(`[parse] ${archive.fileName} 字段降级 ${summary}`)
-    }
+    this.importStats.failed += 1
+    console.error(`[import] ${snapshot.fileName} 导入失败：${outcome.error}`)
+    logError('import', new Error(outcome.error), { file: snapshot.sourcePath })
   }
 
   /** 停止监听；采集状态回到"待机"，配置还在的话界面显示"已配置未监听" */

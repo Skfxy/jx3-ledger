@@ -26,6 +26,13 @@ export const IPC = {
   /** 报告：生成环境检测报告（只读游戏目录，写到应用自己的 reports 目录） */
   REPORT_GENERATE: 'report:generate',
 
+  /** 账本：列表（raids 与 characters 已 join） */
+  LEDGER_LIST: 'ledger:list',
+  /** 账本：汇总（只算未排除的场次） */
+  LEDGER_SUMMARY: 'ledger:summary',
+  /** 账本：数据发生变化（主进程 → 渲染进程，导入或补偿完成后推） */
+  LEDGER_CHANGED: 'ledger:changed',
+
   /** 日志：渲染层上报错误到主进程落盘 */
   LOG_REPORT: 'log:report',
   /** 日志：取日志目录与最近文件 */
