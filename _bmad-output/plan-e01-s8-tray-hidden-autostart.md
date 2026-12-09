@@ -3,11 +3,13 @@ story: E01-S8
 title: 托盘、静默启动与开机自启
 type: feature
 created: '2026-12-09'
-status: in-progress
+status: in-review
 baseline_revision: 6fec3d4bc99db6ab464ac913114fada0e7b4b498
 route: full
 route_source: auto
 risk: high
+review: quick
+review_source: pinned
 context:
   - doc/requirements.md
   - doc/architecture.md
@@ -104,6 +106,11 @@ context:
 1. `shouldStartHidden` 与 `shouldHideOnClose` 从 `index.ts` / `window.ts` 抽成独立模块（`services/startup.ts`、`services/close-behavior.ts`）：主进程入口 import 了 electron，判定逻辑留在里面就只能手测。
 2. 托盘金额文案抽到 `services/ledger-format.ts`，同一原因。`tray.ts` 只留 Electron 对象操作。
 
+**审查后补的两处**
+
+3. `collector` 增加 `onImported` 订阅，`index.ts` 注入 `notifyLedgerChanged()`：此前监听期间导入新场次，界面和托盘都不会更新。
+4. `notifyLedgerChanged()` 内刷新托盘 tooltip，并在 `initDatabase` 后补一次——托盘先于数据库建立，那一刻还没有数字。
+
 **托盘菜单的刷新方式**
 
 没有用 `tray.setContextMenu()` —— 那样菜单只在创建时算一次，今日数字会永远停在启动那一刻。改成 `right-click` 时 `popUpContextMenu(buildMenu())`，每次右键现算。
@@ -117,6 +124,20 @@ Start-Sleep 9; (Get-Process -Id $p.Id).MainWindowHandle   # 期望 0
 # 关窗后仍在后台
 (Get-Process -Id $p.Id).CloseMainWindow(); Start-Sleep 3; Get-Process -Id $p.Id   # 期望还活着，Handle 变 0
 ```
+
+## Review Triage Log
+
+第 1 轮（quick，2026-12-09）：2 findings，verdict `medium` 1 / `low` 1，全部 route `patch`，已修并重跑验证。
+
+| # | 位置 | 问题 | 判定 | 路由 | 证据与处理 |
+|---|---|---|---|---|---|
+| 1 | `src/main/services/collector.ts` | 监听期间新场次入库后没有任何广播：账本页不刷新、托盘数字不动。S7 遗留，被本 story 的托盘摘要直接暴露 | medium | patch | 读 `collector.importArchive` 成功分支：只有 `console.info`，无 `notifyLedgerChanged`。加 `onImported` 订阅，`index.ts` 注入广播；刷新失败只记日志，不影响落库 |
+| 2 | `src/main/services/tray.ts` | `refreshTraySummary()` 定义了却无人调用，属死代码；tooltip 永远停在应用名 | low | patch | 全仓搜索仅定义处命中。改为 `notifyLedgerChanged()` 内调用，并在 `initDatabase` 之后补一次（托盘先于库建立，那时还没有数字） |
+
+已排除的疑点：
+
+- 「`--hidden` 启动时仍创建隐藏窗口是否违背 FR-01」→ `false`。FR-01 的要求是"主窗口不弹出"，隐藏创建满足该要求，同时换来托盘点开秒开（NFR-03）；冒烟中 `MainWindowHandle = 0` 可证。
+- 「退出时启动补偿仍在写库会报错」→ `maybe-false`，未采信。`backfillArchives` 是串行队列，`closeDatabase()` 后若再写会抛错，但该 Promise 已被调用方 `.catch` 接住并记日志，不会崩进程；退出瞬间发生概率低，暂不为此加锁。
 
 ## Design Notes
 

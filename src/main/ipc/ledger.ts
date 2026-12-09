@@ -3,6 +3,7 @@ import { IPC } from '@shared/ipc-channels'
 import type { LedgerRowData, LedgerSummary } from '@shared/types'
 import { getDatabaseHandle } from '@main/database/runtime'
 import { getLedgerSummary, listRaids } from '@main/services/ledger-store'
+import { refreshTraySummary } from '@main/services/tray'
 import { getMainWindow } from '@main/window'
 
 /**
@@ -38,6 +39,9 @@ export function registerLedgerIpc(): void {
 
 /** 主进程导入完成后通知界面刷新；窗口还没建好时静默跳过 */
 export function notifyLedgerChanged(): void {
+  // 顺手刷新托盘 tooltip：它是"不打开窗口也能看见今天赚了多少"的唯一地方
+  refreshTraySummary()
+
   const win = getMainWindow()
   if (!win || win.isDestroyed()) return
   win.webContents.send(IPC.LEDGER_CHANGED)

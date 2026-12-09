@@ -18,9 +18,30 @@ class CollectorRuntime {
   private watcher: GkpWatcher | null = null
   /** 是否处于"完全没配置"的状态；和"配了但没监听"要分开 */
   private unconfigured = true
+  /** 新场次入库后的回调：界面刷新与托盘摘要都挂在这里 */
+  private importedListeners: Array<() => void> = []
 
   /** 导入结果的累计计数，给报告与排查用 */
   readonly importStats = { imported: 0, duplicated: 0, failed: 0 }
+
+  /** 订阅"有新场次进账"。返回取消订阅函数 */
+  onImported(listener: () => void): () => void {
+    this.importedListeners.push(listener)
+    return () => {
+      this.importedListeners = this.importedListeners.filter((item) => item !== listener)
+    }
+  }
+
+  private emitImported(): void {
+    for (const listener of this.importedListeners) {
+      try {
+        listener()
+      } catch (error) {
+        // 刷新失败不能影响落库——账已经记上了，界面晚一秒刷新无所谓
+        console.error('[collector] 导入后回调失败:', error)
+      }
+    }
+  }
 
   start(dataDir: string, baseDir: string): void {
     this.stop()
@@ -61,6 +82,8 @@ class CollectorRuntime {
     if (outcome.status === 'success') {
       this.importStats.imported += 1
       console.info(`[import] ${snapshot.fileName} → 场次 #${outcome.raidId}`)
+      // 账变了就要让看的人知道：账本页重新拉，托盘数字重算
+      this.emitImported()
       return
     }
     if (outcome.status === 'duplicate') {

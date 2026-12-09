@@ -18,7 +18,7 @@ import { backfillArchives, setDatabaseProvider } from '@main/services/importer'
 import { initLogger, logError } from '@main/services/logger'
 import { shouldStartHidden } from '@main/services/startup'
 import { ensureDataDirs } from '@main/services/storage-dirs'
-import { createTray, destroyTray, notifyGameStarted } from '@main/services/tray'
+import { createTray, destroyTray, notifyGameStarted, refreshTraySummary } from '@main/services/tray'
 
 // userData 目录必须显式钉死：dev 模式下 app.getName() 是 "Electron"，
 // 打包后才是产品名，不钉就会出现「同一个用户两套账本库」。
@@ -84,12 +84,20 @@ app.whenReady().then(() => {
     }
   })
 
+  // 监听期间导入的新场次要能立刻反映到界面与托盘，而不是等下次切页面
+  collector.onImported(() => {
+    notifyLedgerChanged()
+  })
+
   // 先起窗口再初始化数据库：库坏了也要让用户看见错误提示，而不是白屏。
   // 是否建库由"有没有配过游戏目录"决定——未配置时连库文件都不创建。
   const config = summarize(readConfig(app.getPath('userData')))
   const dbStatus = initDatabase(config.configured)
   // 导入器拿连接走 provider，不在模块里 import database/runtime（那会把 electron 拖进测试）
   setDatabaseProvider(() => getDatabaseHandle()?.db ?? null)
+
+  // 库就绪后补一次托盘摘要：托盘是先于数据库建起来的，那一刻还没有数字可显示
+  refreshTraySummary()
 
   // 已配置就在启动时把监听挂上：用户开游戏的那一刻就该在工作，而不是等他进设置页
   if (config.configured && config.gameDir) {
