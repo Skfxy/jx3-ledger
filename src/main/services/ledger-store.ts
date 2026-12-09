@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type Database from 'better-sqlite3'
 import type { LedgerRowData, LedgerSummary } from '@shared/types'
+import { countsInStats, parseDungeonScale, SCALE_EXCLUDED_NOTE } from '@shared/dungeon-scale'
 import { characterNameOf } from '@main/services/game-dir'
 import type { ParsedArchive } from '@main/services/gkp-parse'
 
@@ -163,23 +164,29 @@ function insertRaid(
   meta: ImportMeta
 ): number {
   const startedAt = archive.startedAt ?? nowIso()
+  const dungeonName = archive.dungeonName || '未知副本'
+  // 规格在入库时落一次：5 人本不该进统计，往后再改判定规则也不影响已记的账
+  const includeInStats = countsInStats(parseDungeonScale(dungeonName)) ? 1 : 0
   const info = db
     .prepare(
       `INSERT INTO raids (
          character_id, dungeon_name, difficulty, started_at, ended_at,
          player_count, player_count_confirmed, include_in_stats,
          status, source, source_file, content_hash,
-         income_total, expense_total, net_total, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, NULL, ?, 0, 1, 'draft', 'auto', ?, ?, 0, 0, 0, ?, ?)`
+         income_total, expense_total, net_total, note, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, NULL, ?, 0, ?, ?, 'auto', ?, ?, 0, 0, 0, ?, ?, ?)`
     )
     .run(
       characterId,
-      archive.dungeonName || '未知副本',
+      dungeonName,
       inferDifficulty(archive.dungeonName),
       startedAt,
       archive.participants.length,
+      includeInStats,
+      includeInStats === 1 ? 'draft' : 'excluded',
       meta.sourcePath,
       meta.contentHash,
+      includeInStats === 1 ? null : SCALE_EXCLUDED_NOTE,
       nowIso(),
       nowIso()
     )

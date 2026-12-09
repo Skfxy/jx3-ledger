@@ -1,5 +1,13 @@
 import type Database from 'better-sqlite3'
-import type { LedgerRowData, RaidAggregates, RaidFilter, RaidPage, RaidSortField } from '@shared/types'
+import type {
+  LedgerRowData,
+  RaidAggregates,
+  RaidExpenses,
+  RaidFilter,
+  RaidPage,
+  RaidSortField
+} from '@shared/types'
+import { parseDungeonScale } from '@shared/dungeon-scale'
 
 /**
  * 账本查询层（E02-S2）。
@@ -153,8 +161,15 @@ export function queryRaids(db: Db, input: RaidFilter = {}): RaidPage {
     .all(...where.params, pageSize, offset)
     .map((row) => {
       // SQLite 没有 boolean，0/1 在这里收口一次，渲染层不用再判数字
-      const record = row as Omit<LedgerRowData, 'includeInStats'> & { includeInStats: number }
-      return { ...record, includeInStats: record.includeInStats === 1 }
+      const record = row as Omit<LedgerRowData, 'includeInStats' | 'scale'> & {
+        includeInStats: number
+      }
+      return {
+        ...record,
+        includeInStats: record.includeInStats === 1,
+        // 规格不进 SQL：判定规则要能单独测试，也免得每次改表都写迁移
+        scale: parseDungeonScale(record.dungeon)
+      }
     })
 
   return {
@@ -167,8 +182,7 @@ export function queryRaids(db: Db, input: RaidFilter = {}): RaidPage {
   }
 }
 
-/** 下拉候选：库里出现过的角色与副本，不受当前筛选影响 */
-function readFacets(db: Db): RaidPage['facets'] {
+/** 下拉候选：库里出现过的角色与副本，不受当前筛选影响 */function readFacets(db: Db): RaidPage['facets'] {
   const characters = db
     .prepare(
       `SELECT DISTINCT c.name AS name FROM raids r JOIN characters c ON c.id = r.character_id ORDER BY c.name`
@@ -182,4 +196,49 @@ function readFacets(db: Db): RaidPage['facets'] {
     characters: characters.map((row) => row.name),
     dungeons: dungeons.map((row) => row.name)
   }
+}
+
+/**
+ * 一场里「我花了多少钱、买到了什么」（E02-S3）。
+ *
+ * 金额来自 `raids.expense_total`（收支账算出来的，是权威值）；
+ * 物品名来自 `raid_loot` 里买家是本角色的行。
+ * 两边对不上时补一条差额行——明细的职责是解释这一行，不是推翻它。
+ */
+export function listRaidExpenses(db: Db, raidId: number): RaidExpenses {
+  const raid = db
+    .prepare(
+      `SELECT COALESCE(r.expense_total, 0) AS total, c.name AS character
+       FROM raids r
+       JOIN characters c ON c.id = r.character_id
+       WHERE r.id = ?`
+    )
+    .get(raidId) as { total: number; character: string } | undefined
+
+  if (!raid) return { items: [], total: 0 }
+  if (raid.total <= 0) return { items: [], total: raid.total }
+
+  const purchases = db
+    .prepare(
+      `SELECT COALESCE(NULLIF(TRIM(item_name), ''), '未命名物品') AS label, price AS amount
+       FROM raid_loot
+       WHERE raid_id = ? AND buyer = ? AND category = 'loot' AND price > 0
+       ORDER BY price DESC, id`
+    )
+    .all(raidId, raid.character) as Array<{ label: string; amount: number }>
+
+  const items: RaidExpenses['items'] = purchases.map((row) => ({
+    label: row.label,
+    amount: row.amount
+  }))
+
+  const bought = items.reduce((acc, item) => acc + item.amount, 0)
+  const rest = raid.total - bought
+
+  // 差额兜底：手动改过金额、或买了账外的东西（非掉落类支出），否则两处永远对不上
+  if (Math.abs(rest) > 0.004) {
+    items.push({ label: rest > 0 ? '其他支出' : '与总额的差额', amount: rest })
+  }
+
+  return { items, total: raid.total }
 }

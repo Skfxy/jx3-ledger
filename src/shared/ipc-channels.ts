@@ -40,6 +40,8 @@ export const IPC = {
   LEDGER_CHANGED: 'ledger:changed',
   /** 账本：一场副本的明细（掉落 + 收支），拆分对话框用 */
   LEDGER_RAID_DETAILS: 'ledger:raid-details',
+  /** 账本：一场里本角色买下的东西（支出下钻，E02-S3） */
+  LEDGER_RAID_EXPENSES: 'ledger:raid-expenses',
   /** 账本：合并两场 */
   LEDGER_MERGE: 'ledger:merge',
   /** 账本：从一场里拆出所选明细 */

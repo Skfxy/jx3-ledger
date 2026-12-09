@@ -6,12 +6,13 @@ import type {
   LedgerRowData,
   LedgerSummary,
   RaidDetailRow,
+  RaidExpenses,
   RaidFilter,
   RaidPage
 } from '@shared/types'
 import { getDatabaseHandle } from '@main/database/runtime'
 import { getLedgerSummary, listRaids } from '@main/services/ledger-store'
-import { queryRaids } from '@main/services/ledger-query'
+import { listRaidExpenses, queryRaids } from '@main/services/ledger-query'
 import {
   listRaidDetails,
   listRecentEdits,
@@ -80,6 +81,18 @@ export function registerLedgerIpc(): void {
     } catch (error) {
       console.error('[ledger] 读取明细失败:', error)
       return []
+    }
+  })
+
+  ipcMain.handle(IPC.LEDGER_RAID_EXPENSES, (_event, raidId: unknown): RaidExpenses => {
+    const empty: RaidExpenses = { items: [], total: 0 }
+    const db = getDatabaseHandle()?.db
+    if (!db || !isId(raidId)) return empty
+    try {
+      return listRaidExpenses(db, raidId)
+    } catch (error) {
+      console.error('[ledger] 读取支出明细失败:', error)
+      return empty
     }
   })
 

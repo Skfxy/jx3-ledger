@@ -7,6 +7,8 @@
  *   因此这里允许字段可选，用 `?` 表达"可能不存在"，而不是用 `any`。
  */
 
+import type { DungeonScale } from './dungeon-scale'
+
 /** 区服 */
 export interface Server {
   id: string
@@ -277,6 +279,8 @@ export interface LedgerRowData {
   difficulty: string
   /** 推断人数（明细里出现过的角色去重） */
   playerCount: number
+  /** 副本规格：25 人本 / 10 人本 / 其他 / 未知，由副本名判定 */
+  scale: DungeonScale
   income: number
   expense: number
   net: number
@@ -390,8 +394,25 @@ export interface RaidDetailRow {
   occurredAt: string | null
 }
 
-/** 一次改账（合并 / 拆分）的结果：失败时 reason 直接给用户看 */
-export type EditResult =
+/** 一场里本角色买下的一件东西：只保留「多少钱买了什么」 */
+export interface RaidExpenseItem {
+  /** 装备名；对不上具体物品时是兜底文案 */
+  label: string
+  amount: number
+}
+
+/**
+ * 一场的支出明细。
+ *
+ * `total` 取自 `raids.expense_total`（由收支账算出），`items` 取自买家是本角色的掉落。
+ * 两者对不上时由主进程补一条差额行，保证「明细合计 = 行上的支出」始终成立。
+ */
+export interface RaidExpenses {
+  items: RaidExpenseItem[]
+  total: number
+}
+
+/** 一次改账（合并 / 拆分）的结果：失败时 reason 直接给用户看 */export type EditResult =
   | { ok: true; logId: number; raidId: number }
   | { ok: false; reason: string }
 

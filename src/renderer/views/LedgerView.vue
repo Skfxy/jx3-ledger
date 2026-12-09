@@ -3,12 +3,21 @@ import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import dayjs from 'dayjs'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import type { LedgerRowData, RaidFilter, RaidPage, RaidSortField } from '@shared/types'
+import type { TableInstance } from 'element-plus'
+import type {
+  LedgerRowData,
+  RaidExpenseItem,
+  RaidExpenses,
+  RaidFilter,
+  RaidPage,
+  RaidSortField
+} from '@shared/types'
+import { parseDungeonScale, SCALE_LABEL } from '@shared/dungeon-scale'
 import PageShell from '@renderer/components/PageShell.vue'
 import SplitRaidDialog from '@renderer/components/SplitRaidDialog.vue'
 import RecentEditsDialog from '@renderer/components/RecentEditsDialog.vue'
 import { useAppStore } from '@renderer/stores/app'
-import { MOCK_ROWS } from '@renderer/mocks/ledger-mock'
+import { MOCK_EXPENSES, MOCK_ROWS } from '@renderer/mocks/ledger-mock'
 import type { LedgerRow } from '@renderer/mocks/ledger-mock'
 import { schoolOfXinfa, xinfaVisual } from '@renderer/utils/xinfa-icons'
 
@@ -61,6 +70,14 @@ const splitOpen = ref(false)
 const splitTarget = ref<LedgerRowData | null>(null)
 const editsOpen = ref(false)
 
+const tableRef = ref<TableInstance>()
+
+/**
+ * 支出明细按场次缓存：展开一次就够，反复折叠不再打主进程。
+ * 每次重新查询账本都清掉——行上的金额可能已经变了，旧明细不能再拿来解释新金额。
+ */
+const expenses = ref<Record<number, RaidExpenses>>({})
+
 let unsubscribe: (() => void) | null = null
 
 /** 示例数据只是排布参考，不参与筛选与分页，所以单独算一页出来 */
@@ -90,6 +107,7 @@ function mockToRow(row: LedgerRow): LedgerRowData {
     dungeon: row.dungeon,
     difficulty: row.difficulty === '—' ? '' : row.difficulty,
     playerCount: row.playerCount,
+    scale: parseDungeonScale(row.dungeon),
     income: row.income,
     expense: row.expense,
     net: row.net,
@@ -137,6 +155,7 @@ async function load(): Promise<void> {
   try {
     result.value = await window.electronAPI.ledger.query(buildFilter())
     selection.value = []
+    expenses.value = {}
   } catch (error) {
     console.error('[ledger] 查询账本失败:', error)
   } finally {
@@ -221,7 +240,48 @@ function sourceIcon(row: LedgerRowData): string {
 }
 
 function rowClass(payload: { row: LedgerRowData }): string {
-  return payload.row.status === 'excluded' ? 'is-excluded' : ''
+  const classes: string[] = []
+  if (payload.row.status === 'excluded') classes.push('is-excluded')
+  // 没有支出的场次没有可展开的东西，箭头留着只会让人白点一次
+  if (!(payload.row.expense > 0)) classes.push('row-no-expand')
+  return classes.join(' ')
+}
+
+/** 规格标签：只有「其他」需要额外说明不计入，未知按算 */
+function scaleText(row: LedgerRowData): string {
+  return row.scale === 'other' ? `${SCALE_LABEL.other} · 不计入` : SCALE_LABEL[row.scale]
+}
+
+function isOtherScale(row: LedgerRowData): boolean {
+  return row.scale === 'other'
+}
+
+/** 点支出数字直接展开：比让用户去找最左边那条细箭头好找 */
+function toggleExpense(row: LedgerRowData): void {
+  if (!(row.expense > 0) || !tableRef.value) return
+  tableRef.value.toggleRowExpansion(row)
+}
+
+async function onExpandChange(row: LedgerRowData, expanded: LedgerRowData[]): Promise<void> {
+  const opened = expanded.some((item) => item.id === row.id)
+  if (!opened || expenses.value[row.id]) return
+  // 示例数据不碰库：它的明细是硬编码的，打 IPC 只会拿到一条空结果
+  if (showMock.value) return
+  try {
+    const detail = await window.electronAPI.ledger.expenses(row.id)
+    expenses.value = { ...expenses.value, [row.id]: detail }
+  } catch (error) {
+    console.error('[ledger] 读取支出明细失败:', error)
+    expenses.value = { ...expenses.value, [row.id]: { items: [], total: 0 } }
+  }
+}
+
+function hasExpenseData(id: number): boolean {
+  return Boolean(expenses.value[id]) || (showMock.value && Boolean(MOCK_EXPENSES[id]))
+}
+
+function expenseItems(id: number): RaidExpenseItem[] {
+  return expenses.value[id]?.items ?? MOCK_EXPENSES[id]?.items ?? []
 }
 
 function selectableRow(row: LedgerRowData): boolean {
@@ -465,6 +525,7 @@ function goSetup(): void {
 
       <el-table
         v-if="rows.length > 0 || loading"
+        ref="tableRef"
         v-loading="loading"
         :data="rows"
         row-key="id"
@@ -476,8 +537,31 @@ function goSetup(): void {
         :summary-method="summaryMethod"
         @selection-change="onSelectionChange"
         @sort-change="onSortChange"
+        @expand-change="onExpandChange"
       >
         <el-table-column type="selection" width="36" :selectable="selectableRow" />
+
+        <el-table-column type="expand" width="26">
+          <template #default="{ row }">
+            <div class="expense-detail">
+              <template v-if="hasExpenseData(row.id)">
+                <div
+                  v-for="(item, index) in expenseItems(row.id)"
+                  :key="index"
+                  class="expense-item"
+                >
+                  <span class="expense-amount mono">{{ gold(item.amount) }}</span>
+                  <span class="expense-sep">金 ·</span>
+                  <span class="expense-name">{{ item.label }}</span>
+                </div>
+                <p v-if="expenseItems(row.id).length === 0" class="expense-empty">
+                  这一场没有支出
+                </p>
+              </template>
+              <p v-else class="expense-empty">正在读明细…</p>
+            </div>
+          </template>
+        </el-table-column>
 
         <el-table-column label="角色分类" width="92">
           <template #default="{ row }">
@@ -515,15 +599,17 @@ function goSetup(): void {
           </template>
         </el-table-column>
 
-        <el-table-column prop="dungeon" label="副本与团队" min-width="150" sortable="custom">
+        <el-table-column prop="dungeon" label="副本与团队" min-width="170" sortable="custom">
           <template #default="{ row }">
             <div class="dungeon">
-              <span>{{ row.dungeon }}</span>
+              <span class="dungeon-name" :title="row.dungeon">{{ row.dungeon }}</span>
               <el-tag v-if="row.difficulty" size="small" effect="plain" class="difficulty">
                 {{ row.difficulty }}
               </el-tag>
             </div>
-            <span class="dungeon-sub">{{ row.playerCount }} 人</span>
+            <span class="dungeon-sub" :class="{ 'is-other': isOtherScale(row) }">
+              {{ scaleText(row) }}
+            </span>
           </template>
         </el-table-column>
 
@@ -541,7 +627,16 @@ function goSetup(): void {
           sortable="custom"
         >
           <template #default="{ row }">
-            <span class="mono dim">{{ gold(row.expense) }}</span>
+            <el-tooltip
+              v-if="row.expense > 0"
+              content="点开看这笔钱买到了什么"
+              placement="top"
+            >
+              <span class="mono expense-link" data-testid="expense-toggle" @click="toggleExpense(row)">
+                {{ gold(row.expense) }}
+              </span>
+            </el-tooltip>
+            <span v-else class="mono dim">{{ gold(row.expense) }}</span>
           </template>
         </el-table-column>
 
@@ -917,14 +1012,75 @@ function goSetup(): void {
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+}
+
+/* 副本名不折行：折了会把下面的规格标签顶到第三行，整列行高全歪 */
+.dungeon-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .difficulty {
+  flex: none;
   transform: scale(0.9);
 }
 
 .dungeon-sub {
   font-size: 11px;
+  color: var(--el-text-color-secondary);
+}
+
+/* 「其他」（5 人本）会被排除在统计外，用警示色提醒一句，别让用户以为是 bug */
+.dungeon-sub.is-other {
+  color: var(--el-color-warning);
+}
+
+/* 没有支出就没有可展开的内容，箭头藏起来，省得白点一次 */
+.table :deep(.row-no-expand .el-table__expand-icon) {
+  visibility: hidden;
+}
+
+.expense-link {
+  color: var(--el-color-danger);
+  cursor: pointer;
+  border-bottom: 1px dashed currentColor;
+  line-height: 1.4;
+}
+
+.expense-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  /* 选择列 36 + 展开列 26，让明细与上方内容左对齐 */
+  padding: 6px 12px 8px 62px;
+  background: var(--el-fill-color-lighter);
+}
+
+.expense-item {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--el-text-color-regular);
+}
+
+.expense-amount {
+  min-width: 62px;
+  text-align: right;
+  font-weight: 600;
+  color: var(--el-color-danger);
+}
+
+.expense-sep {
+  color: var(--el-text-color-secondary);
+}
+
+.expense-empty {
+  margin: 0;
+  font-size: 12px;
   color: var(--el-text-color-secondary);
 }
 

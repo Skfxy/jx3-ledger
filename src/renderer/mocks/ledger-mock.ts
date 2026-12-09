@@ -3,6 +3,9 @@
  *
  * 目的只有一个：在没有真实入库之前先把"列该怎么排、金额怎么对齐、心法图标怎么放"调出来。
  * 全部是硬编码，不写库、不读库；M2 接上真实数据后整份删除。
+ *
+ * 副本名按真实归档文件的写法带规格前缀（`25人英雄冷龙峰`），
+ * 这样列表上的规格标签、支出展开都能照真数据的样子先看一眼。
  */
 
 export type MockRaidStatus = 'confirmed' | 'draft' | 'excluded'
@@ -31,6 +34,38 @@ export interface LedgerRow {
   source: MockRaidSource
 }
 
+/** 示例数据的支出明细：键是 MOCK_ROWS 的 id，合计与该行 expense 一致 */
+export const MOCK_EXPENSES: Record<
+  number,
+  { items: Array<{ label: string; amount: number }>; total: number }
+> = {
+  1: {
+    items: [
+      { label: '玄晶·冷龙峰', amount: 2000 },
+      { label: '破军腰带', amount: 1200 }
+    ],
+    total: 3200
+  },
+  2: { items: [{ label: '定国护手', amount: 2800 }], total: 2800 },
+  3: { items: [{ label: '南皇护腕', amount: 900 }], total: 900 },
+  4: {
+    items: [
+      { label: '玄晶·雷域大泽', amount: 5600 },
+      { label: '靖世长靴', amount: 2000 }
+    ],
+    total: 7600
+  },
+  5: {
+    items: [
+      { label: '天蚕丝', amount: 3600 },
+      { label: '无双戒指', amount: 1200 }
+    ],
+    total: 4800
+  },
+  7: { items: [{ label: '破军腰带', amount: 1200 }], total: 1200 },
+  9: { items: [{ label: '定国护手', amount: 600 }], total: 600 }
+}
+
 export const MOCK_ROWS: LedgerRow[] = [
   {
     id: 1,
@@ -38,7 +73,7 @@ export const MOCK_ROWS: LedgerRow[] = [
     school: '藏剑',
     xinfa: '山居剑意',
     server: '梦江南',
-    dungeon: '冷龙峰',
+    dungeon: '25人英雄冷龙峰',
     difficulty: '英雄',
     playerCount: 25,
     income: 18600,
@@ -54,7 +89,7 @@ export const MOCK_ROWS: LedgerRow[] = [
     school: '七秀',
     xinfa: '云裳心经',
     server: '梦江南',
-    dungeon: '冷龙峰',
+    dungeon: '25人英雄冷龙峰',
     difficulty: '英雄',
     playerCount: 25,
     income: 9200,
@@ -70,7 +105,7 @@ export const MOCK_ROWS: LedgerRow[] = [
     school: '长歌',
     xinfa: '莫问',
     server: '蝶恋花',
-    dungeon: '白帝城',
+    dungeon: '10人普通白帝城',
     difficulty: '普通',
     playerCount: 10,
     income: 4200,
@@ -86,7 +121,7 @@ export const MOCK_ROWS: LedgerRow[] = [
     school: '藏剑',
     xinfa: '山居剑意',
     server: '梦江南',
-    dungeon: '雷域大泽',
+    dungeon: '25人英雄雷域大泽',
     difficulty: '英雄',
     playerCount: 25,
     income: 23800,
@@ -102,7 +137,7 @@ export const MOCK_ROWS: LedgerRow[] = [
     school: '苍云',
     xinfa: '分山劲',
     server: '蝶恋花',
-    dungeon: '绝情谷',
+    dungeon: '25人英雄绝情谷',
     difficulty: '英雄',
     playerCount: 25,
     income: 3100,
@@ -118,7 +153,7 @@ export const MOCK_ROWS: LedgerRow[] = [
     school: '七秀',
     xinfa: '云裳心经',
     server: '梦江南',
-    dungeon: '魔盒',
+    dungeon: '10人普通魔盒',
     difficulty: '普通',
     playerCount: 10,
     income: 0,
@@ -134,7 +169,7 @@ export const MOCK_ROWS: LedgerRow[] = [
     school: '刀宗',
     xinfa: '孤锋诀',
     server: '梦江南',
-    dungeon: '冷龙峰',
+    dungeon: '25人普通冷龙峰',
     difficulty: '普通',
     playerCount: 25,
     income: 5400,
@@ -150,7 +185,7 @@ export const MOCK_ROWS: LedgerRow[] = [
     school: '苍云',
     xinfa: '分山劲',
     server: '蝶恋花',
-    dungeon: '测试团',
+    dungeon: '10人测试团',
     difficulty: '—',
     playerCount: 10,
     income: 1200,
@@ -166,7 +201,7 @@ export const MOCK_ROWS: LedgerRow[] = [
     school: '五毒',
     xinfa: '毒经',
     server: '梦江南',
-    dungeon: '白帝城',
+    dungeon: '10人英雄白帝城',
     difficulty: '英雄',
     playerCount: 10,
     income: 2600,

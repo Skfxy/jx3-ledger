@@ -13,6 +13,7 @@ import type {
   LedgerRowData,
   LedgerSummary,
   RaidDetailRow,
+  RaidExpenses,
   RaidFilter,
   RaidPage,
   SaveGameDirResult
@@ -75,6 +76,9 @@ const api = {
     /** 一场副本的明细（掉落 + 收支），拆分对话框用 */
     raidDetails: (raidId: number): Promise<RaidDetailRow[]> =>
       ipcRenderer.invoke(IPC.LEDGER_RAID_DETAILS, raidId),
+    /** 一场里本角色买下的东西，账本列表的支出下钻用 */
+    expenses: (raidId: number): Promise<RaidExpenses> =>
+      ipcRenderer.invoke(IPC.LEDGER_RAID_EXPENSES, raidId),
     /** 把 mergeId 整场并入 keepId；返回失败原因给界面直接显示 */
     merge: (keepId: number, mergeId: number): Promise<EditResult> =>
       ipcRenderer.invoke(IPC.LEDGER_MERGE, keepId, mergeId),
