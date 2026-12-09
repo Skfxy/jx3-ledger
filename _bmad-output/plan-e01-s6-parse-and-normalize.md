@@ -118,7 +118,7 @@ context:
 - `npm run lint`：通过
 - `npm test`：**80 passed**（61 → 80，新增 `tests/gkp-parse.test.ts` 19 条）
 - `npm run build`：通过；`out/main/index.js` 66 KB，外部 require 只有 `@jx3box/jx3-luadata` / `iconv-lite` / `better-sqlite3` / `electron` / node 内置
-- 未做的验证：**没有打包**。打包时必须确认 `app.asar` 里带上了 `@jx3box/jx3-luadata` 的生产依赖树（`luadata` / `lzfjs` / `crc` / `lodash` / `iconv-lite` / `safer-buffer`），否则真机会在 `require` 处崩。复测前跑一次 `npm run build:win` 后检查。
+- 未做的验证：**没有出安装包**。已用 `electron-builder --win --dir` 生成 `release/win-unpacked` 并确认 `app.asar` 内含完整依赖树（`@jx3box/jx3-luadata` / `luadata` / `lzfjs` / `crc` / `lodash` / `iconv-lite` / `safer-buffer`），`dist/index.js` 在包内；另用 `npx electron` 跑了一次冒烟：`unserialize` + GBK 往返 + `isKData/isBinary` 在 Electron 运行时全部正常。复测前出正式安装包时再确认一次体积与启动。
 
 真机复测提示（已可写进 `doc/testing-guide.md` 的 F 项）：`tmp` 里的快照若为容器格式，控制台会出现 `[parse] 归档 … 容器=kdata/binary/text`；设置页「生成检测报告」的第【6】节新增「解析样本」一段，直接写出容器类型与条数。
 
