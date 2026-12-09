@@ -17,6 +17,7 @@
 | `GKP_Record` 只有 7 个字段 | 实际有 17 个，含物品名、品质、来源 BOSS | 会误判"掉落只能靠聊天记录" |
 | 数据都在 `gkp/*.jx3dat` | 进行中的记录固定叫 `current.gkp.jx3dat`，**结束时被归档改名** | 错过"归档即结算"这个最可靠信号 |
 | 金额正负只说明收支 | 还附带 `szPlayer='System'` 表示系统收支、`bSystem` 表示系统金团同步 | 个人工资会被算高 |
+| `.jx3dat` 一定是 GBK Lua 纯文本（v3.0 的假设） | 真机 `current.gkp.jx3dat` 只有 97 B，GBK 解码是乱码、不含 `return`/`GKP_`；落盘至少三种容器：裸文本 / KData / Binary | 直接 `iconv-lite` + `luadata` 会全线判失败，校验项永远红 |
 
 ---
 
@@ -113,19 +114,25 @@ userdata/gkp/YYYY-MM-DD-HH-mm-ss[_序号]_<副本地图名>.gkp.jx3dat
 
 ## 4. 编码与解析链路
 
+真机证据（2026-12-08 报告）：`current.gkp.jx3dat` 97 B，GBK 解码是乱码，不含 `return` / `GKP_` 任何标识。所以第一件事不是解码，是**判容器**。
+
 ```
 Buffer（原始字节）
+  → 按字节头判容器：Binary（Lua 序列化）/ KData（KD 头 + CRC + LZF）/ 裸文本
+  → 解包（KData 的 payload 可能又是一层 Binary 或文本，最多套 2 层）
   → iconv-lite 按 GBK 解码为 UTF-8 字符串
   → 去掉可能存在的 BOM / `return` 前缀
-  → luadata.parse() 得到 JS 对象
+  → luadata.unserialize(text, { dictType: 'object' })
   → normalize() 逐字段校验（类型错误、缺字段、nil 一律降级）
 ```
 
 要点：
 
 - **GBK，不是 UTF-8**。剑三全系插件文本均为此编码。误判会得到 `锟斤拷` 之类乱码。
-- 文件内可能带 `return` 前缀（Lua 代码风格），解析前剥离。
-- 解析库二选一：`luadata`（纯 JS 解析字符串，轻、快，推荐）或 `wasmoon`（跑真正的 Lua 5.1，兼容性最高但体积大 20MB+）。**先用 luadata，遇到不兼容语法再换**。
+- **先判容器再解码**。把 `KD` 头或二进制字节喂给 `iconv-lite`，得到的是一份"看起来正常"的乱码，后面全盘皆错。
+- 文件内可能带 `return` 前缀（Lua 代码风格），解析前必须剥离——`luadata` 不认它，会当成全局变量直接抛错。
+- 解析库选 `@jx3box/jx3-luadata`（MIT，jx3box 官方组织）。它是 `luadata` 序列化器的封装，外加 KData / Binary 解包；`dist` 只有 18 KB，运行时不需要 wasmoon。
+- 该库的 `readKData` / `readBinary` / `isKData` / `isBinary` 内部用 `buffer.buffer` 取底层 ArrayBuffer，**忽略 byteOffset**。Node 的 Buffer 常是内存池的一段，必须先复制成独立 `ArrayBuffer` 再传进去，否则读到池子开头、解析出垃圾而不报错。
 - 解析失败不能抛到用户面前：落库一条 `parse_error` 记录，UI 上标"待人工确认"，原始文件仍留档。
 
 ---
@@ -265,12 +272,17 @@ import_key = sha1(源文件绝对路径 + '|' + GKP_Time + '|' + 记录 key)
 
 开发机未安装游戏，以下各项**无法在开发阶段确定**，必须在用户指定目录后由"环境检测"面板采集，并把结果回填进本文件：
 
-- [ ] `MY#DATA` 下角色目录的真实命名（是否带 `区服@` 前缀）
-- [ ] 是否存在账号 UID 这一层
-- [ ] `current.gkp.jx3dat` 在真实文件里的完整字段（是否有源码之外的额外字段）
-- [ ] 一次真实归档的确切文件名
+- [x] `MY#DATA` 下角色目录的真实命名（是否带 `区服@` 前缀）
+  → 真机（2026-12-08）：30 个一级目录、29 个带 `@`；两种结构并存，`<区服>@<客户端>` 与 `<UID>@<客户端>/<角色>`。
+- [x] 是否存在账号 UID 这一层
+  → 是。`198158383609986661@zhcn_hd/素霏`、`198158383609986661@zhcn_hd/一坨稀粑粑@隐归`。
+- [x] `current.gkp.jx3dat` 在真实文件里的完整字段（是否有源码之外的额外字段）
+  → **不是纯文本**：97 B，GBK 乱码，无 `return` / `GKP_`。解析前必须判容器（见 §4）。
+- [x] 一次真实归档的确切文件名
+  → `2026-12-07-20-43-37_25人英雄洛阳之战.gkp.jx3dat`（9.0 KB）。
 - [ ] 心法是否有任何本地落盘痕迹（聊天记录 / 战斗统计文件内的字段名）
 - [ ] 游戏运行时 `current.gkp` 的写入频率（决定监听防抖参数）
+  → 首次采样时游戏未在记录（最近写入在 62 分钟前），未取到；下次打本时点一次「生成检测报告」即可。
 
 **实现对策**：这些项不做成开发期一次性脚本，而是做成产品内置的「环境检测」功能（设置页），用户点一下即输出一份诊断报告（目录结构、样本字段、文件大小、写入频率、解析结果）。理由：
 
@@ -289,3 +301,5 @@ import_key = sha1(源文件绝对路径 + '|' + GKP_Time + '|' + 记录 key)
 - 金团主实例：https://github.com/cattenblue/MY/blob/master/MY_GKP/src/MY_GKP_MI.lua
 - 金团界面：https://github.com/cattenblue/MY/blob/master/MY_GKP/src/MY_GKP_UI.lua
 - `.jx3dat` 解析库说明：https://www.jx3box.com/tool/74589
+- 本项目实际使用的解析库：https://github.com/JX3BOX/jx3-luadata （`@jx3box/jx3-luadata`，MIT）
+- KData 格式文档：https://github.com/JX3BOX/jx3-unpkg/blob/master/docs/数据交互/jx3dat格式.md

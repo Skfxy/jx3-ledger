@@ -1,8 +1,9 @@
-import { accessSync, constants, readdirSync, readFileSync, statSync } from 'node:fs'
+import { accessSync, constants, readdirSync, statSync } from 'node:fs'
 import type { Dirent } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { GKP_CURRENT_FILE, GKP_SUBDIR, MY_DATA_DIR_NAME } from '@shared/constants'
 import type { CheckLevel, GameDirCheck, GameDirCheckId, GameDirInspection } from '@shared/types'
+import { parseGkpFile } from '@main/services/gkp-parse'
 
 /**
  * 游戏目录检查器：定位 MY#DATA + 五项校验。
@@ -215,27 +216,55 @@ export function collectGkpFiles(dataDir: string): GkpFile[] {
   return files
 }
 
-/** 单份记录最多读这么多字节做嗅探；正常金团文件是 KB 级，超了就不当样本 */
+/** 单份记录最多读这么多字节做样本解析；正常金团文件是 KB 级，超了就不当样本 */
 const SAMPLE_MAX_BYTES = 8 * 1024 * 1024
 
-/**
- * 只判断"像不像一份插件数据"，不做真解析：
- * GBK 解码成功，且正文里出现 `return` 或 `GKP_` 这类 Lua 表特征。
- * 真正的字段解析留给 E01-S6，那时才引入 luadata。
- */
-function looksLikeLuaTable(file: string): boolean {
-  let raw: Buffer
-  try {
-    if (statSync(file).size > SAMPLE_MAX_BYTES) return false
-    raw = readFileSync(file)
-  } catch {
-    return false
-  }
-  if (raw.byteLength === 0) return false
+/** 样本最多试几份：目录里可能有一千多份归档，逐份解析会把向导拖住 */
+const SAMPLE_LIMIT = 5
 
-  const text = new TextDecoder('gbk').decode(raw)
-  const stripped = text.replace(/^\uFEFF/, '').trimStart()
-  return stripped.startsWith('return') || text.includes('GKP_')
+/**
+ * 从角色目录标签里取角色名，给 `raid_accounts.character_name` 用。
+ *
+ * 真机标签有两种：`198158383609986661@zhcn_hd/素霏`（账号层 + 角色）与
+ * `一坨稀粑粑@隐归`（角色带改名后缀）。取最后一段，再按 `@` 切：
+ * `@` 前是纯数字（账号 UID）就取 `@` 后，否则取 `@` 前。
+ */
+export function characterNameOf(label: string): string {
+  const last = label.split('/').filter(Boolean).pop() ?? ''
+  const at = last.lastIndexOf('@')
+  if (at <= 0) return last
+  const head = last.slice(0, at)
+  const tail = last.slice(at + 1)
+  if (/^\d{5,}$/.test(head)) return tail || head
+  return head
+}
+
+function safeMtime(file: string): number {
+  try {
+    return statSync(file).mtimeMs
+  } catch {
+    return 0
+  }
+}
+
+/**
+ * 挑出最近几份归档当解析样本。
+ * 跳过 current（游戏随时在写）与超大文件（不是金团记录，读了也白读）。
+ */
+function pickParseSamples(files: GkpFile[], limit = SAMPLE_LIMIT): GkpFile[] {
+  return files
+    .filter((file) => file.name !== GKP_CURRENT_FILE)
+    .filter((file) => {
+      try {
+        return statSync(file.path).size <= SAMPLE_MAX_BYTES
+      } catch {
+        return false
+      }
+    })
+    .map((file) => ({ file, mtime: safeMtime(file.path) }))
+    .sort((a, b) => b.mtime - a.mtime)
+    .slice(0, limit)
+    .map((item) => item.file)
 }
 
 function buildCheck(
@@ -258,7 +287,11 @@ export function inspectGameDir(root: string): GameDirInspection {
   const recordFiles = dataDir ? collectGkpFiles(dataDir) : []
   // 进行中的 current 不算"一场记录"，只拿来当"能不能读"的样本
   const archiveCount = recordFiles.filter((file) => file.name !== GKP_CURRENT_FILE).length
-  const sample = recordFiles.find((file) => looksLikeLuaTable(file.path))
+  const sampleChecks = pickParseSamples(recordFiles).map((file) =>
+    parseGkpFile(file.path, { character: characterNameOf(file.owner) })
+  )
+  const parsedSample = sampleChecks.find((result) => result.ok)
+  const lastFailure = [...sampleChecks].reverse().find((result) => !result.ok)
   const treeWritable = dataDir ? canAccessWrite(dataDir) : false
 
   const checks: GameDirCheck[] = [
@@ -286,11 +319,11 @@ export function inspectGameDir(root: string): GameDirInspection {
     buildCheck(
       'sample-parse',
       'soft',
-      '至少一条记录能读成 Lua 表',
-      sample !== undefined,
-      recordFiles.length === 0
-        ? '数据目录里还没有记录文件，打过一场本之后才会有'
-        : '找到数据文件但读不出 Lua 表结构（current 多为二进制状态，归档才可能可读）'
+      '至少一条归档能解析成金团表',
+      parsedSample !== undefined,
+      archiveCount === 0
+        ? '数据目录里还没有归档记录，打过一场本之后才会有'
+        : `最近 ${sampleChecks.length} 份归档都解析失败（${lastFailure?.ok === false ? lastFailure.message : '未知原因'}）`
     ),
     buildCheck(
       'tree-writable',

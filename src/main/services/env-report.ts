@@ -2,7 +2,8 @@ import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'n
 import type { Dirent, Stats } from 'node:fs'
 import { join } from 'node:path'
 import { GKP_CURRENT_FILE, GKP_SUBDIR, MY_DATA_DIR_NAME } from '@shared/constants'
-import { collectGkpFiles, listCharDataDirs, listCharacterDirs } from '@main/services/game-dir'
+import { collectGkpFiles, characterNameOf, listCharDataDirs, listCharacterDirs } from '@main/services/game-dir'
+import { parseGkpFile } from '@main/services/gkp-parse'
 
 /**
  * 环境检测报告（E01-S4）。
@@ -164,6 +165,11 @@ function readHead(path: string, bytes = SAMPLE_MAX_BYTES): string | null {
   } catch {
     return null
   }
+}
+
+/** 解析样本只跑一次，第【6】节与第【8】节的清单共用结果 */
+function parseSampleCount(lines: string[]): number {
+  return lines.filter((line) => line.includes('→ 容器=')).length
 }
 
 interface FieldScan {
@@ -395,6 +401,37 @@ const COLLECTOR_STATE_TEXT: Record<string, string> = {
  * 生成报告。任何一段拿不到数据都不抛错，只在对应小节写明"未取到"，
  * 因为用户点这个按钮时环境本来就是"可能有问题"的状态。
  */
+/**
+ * 真解析最近几份归档，把「容器类型 / 场次 / 条数 / 降级字段」写进报告（E01-S6）。
+ * 这一段是专门给"解析这块到底通不通"用的：用户不用开控制台，导出报告就能看出答案。
+ */
+function describeParseSamples(archives: FileInfo[], limit = 3): string[] {
+  if (archives.length === 0) return ['没有归档文件，跳过（current 不进解析链路）']
+
+  const lines: string[] = []
+  for (const file of archives.slice(0, limit)) {
+    const result = parseGkpFile(file.path, { character: characterNameOf(file.character) })
+    if (!result.ok) {
+      lines.push(`- ${file.name} → 失败（${result.reason}）：${result.message}`)
+      continue
+    }
+    const { archive } = result
+    lines.push(
+      `- ${file.name} → 容器=${archive.container}，场次=${archive.dungeonName || '未知'}，` +
+        `开始=${archive.startedAt ?? '未知'}，掉落=${archive.loot.length}/${archive.rawRecordCount}，` +
+        `收支=${archive.accounts.length}/${archive.rawAccountCount}，警告=${archive.warnings.length}`
+    )
+    if (archive.warnings.length > 0) {
+      const detail = archive.warnings
+        .slice(0, 3)
+        .map((item) => `${item.field}（${item.detail}）`)
+        .join('；')
+      lines.push(`  降级字段：${detail}`)
+    }
+  }
+  return lines
+}
+
 export async function buildEnvReport(input: EnvReportInput): Promise<EnvReport> {
   const { root, dataDir, appVersion, now, appDataDir, collectorState } = input
   const windowMs = input.sampleWindowMs ?? SAMPLE_WINDOW_MS
@@ -499,6 +536,10 @@ export async function buildEnvReport(input: EnvReportInput): Promise<EnvReport> 
     push(scanText.slice(0, HEAD_CHARS).replace(/\r?\n/g, ' ⏎ '))
   }
   push('')
+  push(`解析样本（E01-S6，最多试 3 份归档）`)
+  const parseSampleLines = describeParseSamples(archives)
+  push(...parseSampleLines)
+  push('')
 
   push(`【7】心法痕迹 · OQ-7 #5`)
   if (dataDir) push(...findSchoolTraces(dataDir, characterDirs))
@@ -514,6 +555,9 @@ export async function buildEnvReport(input: EnvReportInput): Promise<EnvReport> 
   push(`- [${archives.length ? 'x' : ' '}] 一次真实归档的确切文件名 → 见【5】`)
   push(`- [ ] 心法是否有本地落盘痕迹 → 见【7】，需人工确认`)
   push(`- [${sampling.changes > 0 ? 'x' : ' '}] current.gkp 写入频率 → 见【5】`)
+  push(
+    `- [${parseSampleCount(parseSampleLines) > 0 ? 'x' : ' '}] 落盘格式（text / kdata / binary）与能否解析 → 见【6】解析样本`
+  )
 
   const text = lines.join('\n')
   const summary =
