@@ -3,7 +3,7 @@ story: E01-S8
 title: 托盘、静默启动与开机自启
 type: feature
 created: '2026-12-09'
-status: in-review
+status: built
 baseline_revision: 6fec3d4bc99db6ab464ac913114fada0e7b4b498
 route: full
 route_source: auto
@@ -78,18 +78,18 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `src/shared/types.ts` + `src/shared/ipc-channels.ts` + `src/preload/index.ts` — 先落类型、通道、桥方法
-- [ ] `src/main/services/autostart.ts` — 自启读写与 `supported` 判定
-- [ ] `src/main/services/game-process.ts` — 轮询与输出解析（解析抽成纯函数以便单测）
-- [ ] `src/main/services/ledger-store.ts` — `getTodaySummary()`
-- [ ] `src/main/services/tray.ts` — 托盘、菜单、气泡提示、摘要刷新（菜单「打开账本」「设置」走 `NAV_GO` 让渲染层跳路由）
-- [ ] `src/main/window.ts` + `src/main/index.ts` + `src/main/ipc/window.ts` — 关窗改 hide、`--hidden`、生命周期
-- [ ] `src/main/ipc/app.ts` — 自启 IPC
-- [ ] `src/renderer/App.vue` — 接 `nav.onGo`
-- [ ] `src/renderer/stores/app.ts` + `SettingsView.vue` — 开关与失败提示
-- [ ] `scripts/generate-icon.mjs` + `electron-builder.yml` — 托盘图标产出与打包
-- [ ] `tests/game-process.test.ts`（新）、`tests/ledger-store.test.ts`（补 `getTodaySummary`）— 边界用例
-- [ ] 四项验证（type-check / lint / test / build），打包 `--dir` 后用 `npx electron` 冒烟：托盘能出现、关窗后进程仍在
+- [x] `src/shared/types.ts` + `src/shared/ipc-channels.ts` + `src/preload/index.ts` — 先落类型、通道、桥方法
+- [x] `src/main/services/autostart.ts` — 自启读写与 `supported` 判定
+- [x] `src/main/services/game-process.ts` — 轮询与输出解析（解析抽成纯函数以便单测）
+- [x] `src/main/services/ledger-store.ts` — `getTodaySummary()`
+- [x] `src/main/services/tray.ts` — 托盘、菜单、气泡提示、摘要刷新（菜单「打开账本」「设置」走 `NAV_GO` 让渲染层跳路由）
+- [x] `src/main/window.ts` + `src/main/index.ts` + `src/main/ipc/window.ts` — 关窗改 hide、`--hidden`、生命周期
+- [x] `src/main/ipc/app.ts` — 自启 IPC
+- [x] `src/renderer/App.vue` — 接 `nav.onGo`
+- [x] `src/renderer/stores/app.ts` + `SettingsView.vue` — 开关与失败提示
+- [x] `scripts/generate-icon.mjs` + `electron-builder.yml` — 托盘图标产出与打包
+- [x] `tests/game-process.test.ts`（新）、`tests/ledger-store.test.ts`（补 `getTodaySummary`）— 边界用例
+- [x] 四项验证（type-check / lint / test / build），打包 `--dir` 后用 `npx electron` 冒烟：托盘能出现、关窗后进程仍在
 
 **Acceptance Criteria:**
 - FR-01: WHEN 用户开启开机自启, the system shall 以 `--hidden` 注册登录启动项，并在回读时如实显示已开启。
