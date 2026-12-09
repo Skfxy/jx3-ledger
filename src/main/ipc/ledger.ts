@@ -5,10 +5,13 @@ import type {
   EditResult,
   LedgerRowData,
   LedgerSummary,
-  RaidDetailRow
+  RaidDetailRow,
+  RaidFilter,
+  RaidPage
 } from '@shared/types'
 import { getDatabaseHandle } from '@main/database/runtime'
 import { getLedgerSummary, listRaids } from '@main/services/ledger-store'
+import { queryRaids } from '@main/services/ledger-query'
 import {
   listRaidDetails,
   listRecentEdits,
@@ -34,6 +37,26 @@ export function registerLedgerIpc(): void {
     } catch (error) {
       console.error('[ledger] 读取列表失败:', error)
       return []
+    }
+  })
+
+  ipcMain.handle(IPC.LEDGER_QUERY, (_event, filter: unknown): RaidPage => {
+    const pageSize = 50
+    const empty: RaidPage = {
+      rows: [],
+      total: 0,
+      page: 1,
+      pageSize,
+      aggregates: { count: 0, incomeTotal: 0, expenseTotal: 0, netTotal: 0 },
+      facets: { characters: [], dungeons: [] }
+    }
+    const db = getDatabaseHandle()?.db
+    if (!db) return empty
+    try {
+      return queryRaids(db, isPlainObject(filter) ? (filter as RaidFilter) : {})
+    } catch (error) {
+      console.error('[ledger] 查询失败:', error)
+      return empty
     }
   })
 
@@ -111,6 +134,11 @@ function isId(value: unknown): value is number {
 
 function isIdList(value: unknown): value is number[] {
   return Array.isArray(value) && value.every(isId)
+}
+
+/** 查询条件只接受普通对象；数组、null、字符串一律当没传 */
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 /** 主进程导入完成后通知界面刷新；窗口还没建好时静默跳过 */

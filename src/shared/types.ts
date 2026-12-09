@@ -284,6 +284,62 @@ export interface LedgerRowData {
   startedAt: string
   status: RaidStatus
   source: RaidSource
+  /** `raids.include_in_stats`：这一场是否计入统计 */
+  includeInStats: boolean
+}
+
+/** 可排序的列，白名单之外的一律按默认排序 */
+export type RaidSortField =
+  | 'startedAt'
+  | 'character'
+  | 'dungeon'
+  | 'income'
+  | 'expense'
+  | 'net'
+
+/** 账本查询条件：全部交给主进程，渲染层只负责收集 */
+export interface RaidFilter {
+  /** 角色 / 副本 / 区服 的模糊匹配 */
+  keyword?: string
+  /** 角色名精确匹配 */
+  character?: string
+  /** 副本名精确匹配 */
+  dungeon?: string
+  source?: RaidSource
+  /** 是否计入统计；不传表示不限 */
+  stats?: 'included' | 'excluded'
+  /** 开始时间下界（ISO） */
+  from?: string
+  /** 开始时间上界（ISO） */
+  to?: string
+  sortBy?: RaidSortField
+  sortOrder?: 'asc' | 'desc'
+  /** 从 1 开始 */
+  page?: number
+  pageSize?: number
+}
+
+/** 当前筛选条件下的全量聚合，与分页无关 */
+export interface RaidAggregates {
+  count: number
+  incomeTotal: number
+  expenseTotal: number
+  netTotal: number
+}
+
+/** 一页账本数据 + 筛选结果的全量聚合 + 筛选项候选值 */
+export interface RaidPage {
+  rows: LedgerRowData[]
+  /** 满足筛选条件的总条数 */
+  total: number
+  page: number
+  pageSize: number
+  aggregates: RaidAggregates
+  /** 下拉框候选：库里出现过的角色与副本，不受当前筛选影响 */
+  facets: {
+    characters: string[]
+    dungeons: string[]
+  }
 }
 
 /** 账本汇总：只算未排除的场次，System 收支不进这两项 */

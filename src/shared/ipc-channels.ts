@@ -32,6 +32,8 @@ export const IPC = {
 
   /** 账本：列表（raids 与 characters 已 join） */
   LEDGER_LIST: 'ledger:list',
+  /** 账本：带筛选/排序/分页的查询（E02-S2） */
+  LEDGER_QUERY: 'ledger:query',
   /** 账本：汇总（只算未排除的场次） */
   LEDGER_SUMMARY: 'ledger:summary',
   /** 账本：数据发生变化（主进程 → 渲染进程，导入或补偿完成后推） */

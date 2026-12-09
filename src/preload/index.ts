@@ -13,6 +13,8 @@ import type {
   LedgerRowData,
   LedgerSummary,
   RaidDetailRow,
+  RaidFilter,
+  RaidPage,
   SaveGameDirResult
 } from '@shared/types'
 
@@ -54,6 +56,9 @@ const api = {
   ledger: {
     /** 账本列表（已 join 角色信息） */
     list: (): Promise<LedgerRowData[]> => ipcRenderer.invoke(IPC.LEDGER_LIST),
+    /** 带筛选/排序/分页的查询；返回这一页 + 同条件的全量聚合 */
+    query: (filter: RaidFilter): Promise<RaidPage> =>
+      ipcRenderer.invoke(IPC.LEDGER_QUERY, filter),
     /** 账本汇总（只算未排除的场次） */
     summary: (): Promise<LedgerSummary> => ipcRenderer.invoke(IPC.LEDGER_SUMMARY),
     /**

@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import dayjs from 'dayjs'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import type { LedgerRowData } from '@shared/types'
+import type { LedgerRowData, RaidFilter, RaidPage, RaidSortField } from '@shared/types'
 import PageShell from '@renderer/components/PageShell.vue'
 import SplitRaidDialog from '@renderer/components/SplitRaidDialog.vue'
 import RecentEditsDialog from '@renderer/components/RecentEditsDialog.vue'
@@ -16,68 +16,168 @@ const appStore = useAppStore()
 const router = useRouter()
 
 /**
- * 示例数据只在「开发模式 + 库里一场都没有」时自动顶上，
- * 打包给测试者时账本必须是空的，否则对方会以为"这软件自己记了账"。开发态仍可用按钮切回来。
+ * 账本页（E02-S2）。
+ *
+ * 取数只有一条路：把筛选条件交给主进程，拿回「当前页 + 同条件下的全量聚合」。
+ * 渲染层不再全量拉库再自己 filter——1000 条时那样每次改筛选都要重排一遍。
  */
+
 const isDev = import.meta.env.DEV
 const showMock = ref(false)
 const loading = ref(true)
-const realRows = ref<LedgerRow[]>([])
-const keyword = ref('')
-const characterFilter = ref('')
-const sourceFilter = ref<'' | LedgerRow['source']>('')
 
-/** 多选：合并要恰好两行，选中态放这里，表头根据它算按钮是否可用 */
-const selection = ref<LedgerRow[]>([])
+const EMPTY_PAGE: RaidPage = {
+  rows: [],
+  total: 0,
+  page: 1,
+  pageSize: 50,
+  aggregates: { count: 0, incomeTotal: 0, expenseTotal: 0, netTotal: 0 },
+  facets: { characters: [], dungeons: [] }
+}
 
-/** 复选框那列是 mock 之外的东西，示例态下动手会打空，所以整块编辑能力在示例态关闭 */
+const result = ref<RaidPage>(EMPTY_PAGE)
+
+/** 筛选条件：值变化后由 applyFilters() 统一回到第 1 页并重查 */
+const filter = reactive({
+  keyword: '',
+  character: '',
+  dungeon: '',
+  source: '' as '' | 'auto' | 'manual',
+  stats: '' as '' | 'included' | 'excluded',
+  range: null as [string, string] | null
+})
+
+const sort = reactive<{ by: RaidSortField; order: 'asc' | 'desc' }>({
+  by: 'startedAt',
+  order: 'desc'
+})
+const page = ref(1)
+const pageSize = ref(50)
+
+const selection = ref<LedgerRowData[]>([])
 const canEdit = computed(() => !showMock.value)
 
 const splitOpen = ref(false)
-const splitTarget = ref<LedgerRow | null>(null)
+const splitTarget = ref<LedgerRowData | null>(null)
 const editsOpen = ref(false)
 
 let unsubscribe: (() => void) | null = null
 
-/** 库里的一行 → 列表行；门派由心法反查，数据层不重复存 */
-function toRow(row: LedgerRowData): LedgerRow {
+/** 示例数据只是排布参考，不参与筛选与分页，所以单独算一页出来 */
+const mockPage = computed<RaidPage>(() => {
+  const rows = MOCK_ROWS.map(mockToRow)
+  const aggregates = rows.reduce(
+    (acc, row) => {
+      if (!row.includeInStats) return acc
+      return {
+        count: acc.count + 1,
+        incomeTotal: acc.incomeTotal + row.income,
+        expenseTotal: acc.expenseTotal + row.expense,
+        netTotal: acc.netTotal + row.net
+      }
+    },
+    { count: 0, incomeTotal: 0, expenseTotal: 0, netTotal: 0 }
+  )
+  return { ...EMPTY_PAGE, rows, total: rows.length, pageSize: rows.length, aggregates }
+})
+
+function mockToRow(row: LedgerRow): LedgerRowData {
   return {
     id: row.id,
     character: row.character,
     server: row.server,
     xinfa: row.xinfa,
-    school: schoolOfXinfa(row.xinfa),
     dungeon: row.dungeon,
-    difficulty: row.difficulty || '—',
+    difficulty: row.difficulty === '—' ? '' : row.difficulty,
     playerCount: row.playerCount,
     income: row.income,
     expense: row.expense,
     net: row.net,
     startedAt: row.startedAt,
     status: row.status,
-    source: row.source
+    source: row.source,
+    includeInStats: row.status !== 'excluded'
   }
 }
 
+const view = computed<RaidPage>(() => (showMock.value ? mockPage.value : result.value))
+const rows = computed(() => view.value.rows)
+
+function buildFilter(): RaidFilter {
+  const range = filter.range
+  return {
+    keyword: filter.keyword.trim() || undefined,
+    character: filter.character || undefined,
+    dungeon: filter.dungeon || undefined,
+    source: filter.source || undefined,
+    stats: filter.stats || undefined,
+    from: range?.[0] ? dayjs(range[0]).startOf('day').toISOString() : undefined,
+    to: range?.[1] ? dayjs(range[1]).endOf('day').toISOString() : undefined,
+    sortBy: sort.by,
+    sortOrder: sort.order,
+    page: page.value,
+    pageSize: pageSize.value
+  }
+}
+
+/** 有没有任何筛选条件（决定空态该说"没有记录"还是"没有符合条件的记录"） */
+const hasFilter = computed(
+  () =>
+    Boolean(filter.keyword.trim()) ||
+    Boolean(filter.character) ||
+    Boolean(filter.dungeon) ||
+    Boolean(filter.source) ||
+    Boolean(filter.stats) ||
+    Boolean(filter.range)
+)
+
 async function load(): Promise<void> {
+  if (showMock.value) return
   loading.value = true
   try {
-    const rows = await window.electronAPI.ledger.list()
-    realRows.value = rows.map(toRow)
-    if (realRows.value.length === 0 && isDev) showMock.value = true
-    if (realRows.value.length > 0) showMock.value = false
+    result.value = await window.electronAPI.ledger.query(buildFilter())
+    selection.value = []
   } catch (error) {
-    console.error('[ledger] 读取账本失败:', error)
+    console.error('[ledger] 查询账本失败:', error)
   } finally {
     loading.value = false
   }
 }
 
+function applyFilters(): void {
+  page.value = 1
+  void load()
+}
+
+function resetFilters(): void {
+  filter.keyword = ''
+  filter.character = ''
+  filter.dungeon = ''
+  filter.source = ''
+  filter.stats = ''
+  filter.range = null
+  applyFilters()
+}
+
+function onSortChange(payload: {
+  prop: string | null
+  order: 'ascending' | 'descending' | null
+}): void {
+  if (!payload.order) {
+    sort.by = 'startedAt'
+    sort.order = 'desc'
+  } else {
+    sort.by = payload.prop as RaidSortField
+    sort.order = payload.order === 'ascending' ? 'asc' : 'desc'
+  }
+  page.value = 1
+  void load()
+}
+
 onMounted(() => {
   void load()
-  // 主进程导入完成（监听触发或启动补偿）后会推一次，这里只负责重新拉
   unsubscribe = window.electronAPI.ledger.onChanged(() => {
-    void load()
+    if (!showMock.value) void load()
   })
 })
 
@@ -86,41 +186,8 @@ onUnmounted(() => {
   unsubscribe = null
 })
 
-/** 当前显示的数据集：示例态看 mock，正常态看库 */
-const baseRows = computed<LedgerRow[]>(() => (showMock.value ? MOCK_ROWS : realRows.value))
-
-const characters = computed(() => Array.from(new Set(baseRows.value.map((row) => row.character))))
-
-const rows = computed(() =>
-  baseRows.value.filter((row) => {
-    if (characterFilter.value && row.character !== characterFilter.value) return false
-    if (sourceFilter.value && row.source !== sourceFilter.value) return false
-    if (keyword.value) {
-      const text = `${row.character}${row.dungeon}${row.difficulty}${row.server}`
-      if (!text.includes(keyword.value.trim())) return false
-    }
-    return true
-  })
-)
-
-/**
- * 顶部四个指标只算"还算数"的场次。已排除的是重复场，明细虽然还在库里，
- * 但把它算进总收入会让人以为多打了一场。
- */
-const totals = computed(() =>
-  rows.value.reduce(
-    (acc, row) => {
-      if (row.status === 'excluded') return acc
-      return {
-        count: acc.count + 1,
-        income: acc.income + row.income,
-        expense: acc.expense + row.expense,
-        net: acc.net + row.net
-      }
-    },
-    { count: 0, income: 0, expense: 0, net: 0 }
-  )
-)
+const characters = computed(() => (showMock.value ? [] : view.value.facets.characters))
+const dungeons = computed(() => (showMock.value ? [] : view.value.facets.dungeons))
 
 /** 万以上折成"万"，否则按千分位；金团金额动辄上万，直接铺满数字反而不好读 */
 function gold(value: number): string {
@@ -136,32 +203,38 @@ function signed(value: number): string {
   return gold(value)
 }
 
-/**
- * 主标记看来源：这条账是怎么来的。
- * 状态（草稿/已确认/已排除）不占一列——自动记录的账默认就算数，
- * 唯一需要拦一眼的是"已排除"，用一个灰色标签表达即可。
- */
-function sourceText(row: LedgerRow): string {
+/** 「角色分类」用门派：心法到门派的映射本来就在本地图标表里，不新增字段 */
+function schoolOf(row: LedgerRowData): string {
+  return schoolOfXinfa(row.xinfa) || '未识别'
+}
+
+function visualOf(row: LedgerRowData): ReturnType<typeof xinfaVisual> {
+  return xinfaVisual(row.xinfa)
+}
+
+function sourceText(row: LedgerRowData): string {
   return row.source === 'auto' ? '自动记账' : '手动记账'
 }
 
-function sourceIcon(row: LedgerRow): string {
+function sourceIcon(row: LedgerRowData): string {
   return row.source === 'auto' ? 'MagicStick' : 'EditPen'
 }
 
-function rowClass(payload: { row: LedgerRow }): string {
+function rowClass(payload: { row: LedgerRowData }): string {
   return payload.row.status === 'excluded' ? 'is-excluded' : ''
 }
 
-/** 已排除的场次不该再参与合并，复选框直接不给勾 */
-function selectableRow(row: LedgerRow): boolean {
-  return row.status !== 'excluded'
+function selectableRow(row: LedgerRowData): boolean {
+  return row.status !== 'excluded' && row.includeInStats
+}
+
+function onSelectionChange(picked: LedgerRowData[]): void {
+  selection.value = picked
 }
 
 /** 与主进程 `MERGE_WINDOW_MS` 保持一致：前端先拦一次，省得用户点完才被拒 */
 const MERGE_WINDOW_MS = 2 * 60 * 60 * 1000
 
-/** 合并前置条件的前端版本：只用来决定按钮亮不亮，真正的判定在库里 */
 const mergeProblem = computed<string | null>(() => {
   if (!canEdit.value) return '示例数据不支持改账'
   if (selection.value.length !== 2) return '选两场才能合并'
@@ -175,10 +248,6 @@ const mergeProblem = computed<string | null>(() => {
 })
 
 const canMerge = computed(() => mergeProblem.value === null)
-
-function onSelectionChange(picked: LedgerRow[]): void {
-  selection.value = picked
-}
 
 /** 保留开始更早的那条（同时间取 id 小的）：同一场副本，先开打的那份更像原始记录 */
 async function mergeSelected(): Promise<void> {
@@ -200,13 +269,12 @@ async function mergeSelected(): Promise<void> {
   }
 
   try {
-    const result = await window.electronAPI.ledger.merge(keep.id, merge.id)
-    if (!result.ok) {
-      ElMessage.error(result.reason)
+    const merged = await window.electronAPI.ledger.merge(keep.id, merge.id)
+    if (!merged.ok) {
+      ElMessage.error(merged.reason)
       return
     }
-    ElMessage.success(`已并入场次 #${result.raidId}`)
-    selection.value = []
+    ElMessage.success(`已并入场次 #${merged.raidId}`)
     await load()
   } catch (error) {
     console.error('[ledger] 合并失败:', error)
@@ -214,7 +282,7 @@ async function mergeSelected(): Promise<void> {
   }
 }
 
-function openSplit(row: LedgerRow): void {
+function openSplit(row: LedgerRowData): void {
   splitTarget.value = row
   splitOpen.value = true
 }
@@ -225,9 +293,30 @@ const splitLabel = computed(() => {
   return `${row.character} · ${row.dungeon}`
 })
 
-/** 心法图标：收录了就显示官方图标，没收录退回门派色圆点 */
-function visualOf(row: LedgerRow): ReturnType<typeof xinfaVisual> {
-  return xinfaVisual(row.xinfa)
+/** 表格底部合计：只算当前页，与页面上看到的行一致 */
+function summaryMethod(payload: { columns: Array<{ property?: string; label?: string }> }): string[] {
+  const sums: string[] = []
+  payload.columns.forEach((column, index) => {
+    // 复选框列只有 36px，四个字塞进去会竖排，所以标签放到「角色与日期」那一列
+    if (column.label === '角色与日期') {
+      sums[index] = '本页合计'
+      return
+    }
+    switch (column.property) {
+      case 'income':
+        sums[index] = gold(rows.value.reduce((acc, row) => acc + row.income, 0))
+        break
+      case 'expense':
+        sums[index] = gold(rows.value.reduce((acc, row) => acc + row.expense, 0))
+        break
+      case 'net':
+        sums[index] = signed(rows.value.reduce((acc, row) => acc + row.net, 0))
+        break
+      default:
+        sums[index] = ''
+    }
+  })
+  return sums
 }
 
 const emptyText = computed(() => {
@@ -248,30 +337,85 @@ function goSetup(): void {
     description="每场副本一条记录：角色、心法、副本、收入、花费、净额、日期。支持筛选、手动修正与手动追加。"
     requirement="FR-03-2 / FR-03-3 / FR-03-4 / FR-04"
   >
-    <div v-if="showMock" class="ledger">
+    <div class="ledger">
       <div class="toolbar">
         <el-input
-          v-model="keyword"
+          v-model="filter.keyword"
           class="search"
           size="small"
           placeholder="搜角色 / 副本 / 区服"
           clearable
+          :disabled="showMock"
+          @change="applyFilters"
         >
           <template #prefix>
             <el-icon><Search /></el-icon>
           </template>
         </el-input>
 
-        <el-select v-model="characterFilter" class="filter" size="small" placeholder="全部角色" clearable>
+        <el-select
+          v-model="filter.character"
+          class="filter"
+          size="small"
+          placeholder="全部角色"
+          clearable
+          :disabled="showMock"
+          @change="applyFilters"
+        >
           <el-option v-for="name in characters" :key="name" :label="name" :value="name" />
         </el-select>
 
-        <el-select v-model="sourceFilter" class="filter" size="small" placeholder="全部来源" clearable>
+        <el-select
+          v-model="filter.dungeon"
+          class="filter-wide"
+          size="small"
+          placeholder="全部副本"
+          clearable
+          :disabled="showMock"
+          @change="applyFilters"
+        >
+          <el-option v-for="name in dungeons" :key="name" :label="name" :value="name" />
+        </el-select>
+
+        <el-select
+          v-model="filter.source"
+          class="filter-sm"
+          size="small"
+          placeholder="全部来源"
+          clearable
+          :disabled="showMock"
+          @change="applyFilters"
+        >
           <el-option label="自动记账" value="auto" />
           <el-option label="手动记账" value="manual" />
         </el-select>
 
-        <span v-if="selection.length > 0" class="selection-note">已选 {{ selection.length }} 场</span>
+        <el-select
+          v-model="filter.stats"
+          class="filter-sm"
+          size="small"
+          placeholder="全部记录"
+          clearable
+          :disabled="showMock"
+          @change="applyFilters"
+        >
+          <el-option label="计入统计" value="included" />
+          <el-option label="已排除" value="excluded" />
+        </el-select>
+
+        <el-date-picker
+          v-model="filter.range"
+          class="range"
+          size="small"
+          type="daterange"
+          value-format="YYYY-MM-DD"
+          start-placeholder="开始日期"
+          end-placeholder="结束日期"
+          :disabled="showMock"
+          @change="applyFilters"
+        />
+
+        <div class="spacer" />
 
         <el-tooltip :content="mergeProblem ?? '把这两场并成一条'" placement="top">
           <span>
@@ -290,51 +434,61 @@ function goSetup(): void {
 
         <el-button size="small" :disabled="!canEdit" @click="editsOpen = true">最近改账</el-button>
 
-        <div class="spacer" />
-
-        <el-tag size="small" type="warning" effect="plain">示例数据</el-tag>
-        <el-button size="small" link type="info" @click="showMock = false">看空态</el-button>
+        <el-tooltip content="人工记录账本（E02-S5 接入）" placement="top">
+          <span>
+            <el-button size="small" type="primary" disabled>记一笔</el-button>
+          </span>
+        </el-tooltip>
       </div>
 
       <div class="stats">
         <div class="stat">
           <span class="stat-label">场次</span>
-          <span class="stat-value">{{ totals.count }}</span>
+          <span class="stat-value">{{ view.aggregates.count }}</span>
         </div>
         <div class="stat">
           <span class="stat-label">总收入</span>
-          <span class="stat-value income">{{ gold(totals.income) }}</span>
+          <span class="stat-value income">{{ gold(view.aggregates.incomeTotal) }}</span>
         </div>
         <div class="stat">
           <span class="stat-label">总支出</span>
-          <span class="stat-value expense">{{ gold(totals.expense) }}</span>
+          <span class="stat-value expense">{{ gold(view.aggregates.expenseTotal) }}</span>
         </div>
         <div class="stat">
           <span class="stat-label">总净额</span>
-          <span class="stat-value" :class="totals.net >= 0 ? 'income' : 'expense'">
-            {{ signed(totals.net) }}
+          <span class="stat-value" :class="view.aggregates.netTotal >= 0 ? 'income' : 'expense'">
+            {{ signed(view.aggregates.netTotal) }}
           </span>
         </div>
+        <div class="stat-note">按当前筛选统计，不含已排除</div>
       </div>
 
       <el-table
+        v-if="rows.length > 0 || loading"
+        v-loading="loading"
         :data="rows"
         row-key="id"
         stripe
         size="small"
         class="table"
         :row-class-name="rowClass"
+        show-summary
+        :summary-method="summaryMethod"
         @selection-change="onSelectionChange"
+        @sort-change="onSortChange"
       >
         <el-table-column type="selection" width="36" :selectable="selectableRow" />
 
-        <el-table-column label="时间" width="96">
+        <el-table-column label="角色分类" width="92">
           <template #default="{ row }">
-            <span class="mono">{{ dayjs(row.startedAt).format('MM-DD HH:mm') }}</span>
+            <span class="school">
+              <i class="school-dot" :style="{ backgroundColor: visualOf(row).color }" />
+              {{ schoolOf(row) }}
+            </span>
           </template>
         </el-table-column>
 
-        <el-table-column label="角色" min-width="156">
+        <el-table-column prop="character" label="角色与日期" min-width="204" sortable="custom">
           <template #default="{ row }">
             <div class="character">
               <img
@@ -342,54 +496,56 @@ function goSetup(): void {
                 class="xinfa-icon"
                 :src="visualOf(row).url!"
                 :alt="row.xinfa"
-                :title="`${row.school} · ${row.xinfa}`"
+                :title="`${schoolOf(row)} · ${row.xinfa}`"
               />
               <span
                 v-else
-                class="school-dot"
+                class="xinfa-fallback"
                 :style="{ backgroundColor: visualOf(row).color }"
-                :title="`${row.school} · ${row.xinfa}`"
+                :title="row.xinfa || '未识别心法'"
               >
                 {{ visualOf(row).short }}
               </span>
               <div class="character-text">
                 <span class="character-name">{{ row.character }}</span>
-                <span class="character-sub">{{ row.server }} · {{ row.xinfa }}</span>
+                <span class="character-sub">{{ row.server }} · {{ row.xinfa || '心法待识别' }}</span>
               </div>
+              <span class="date mono">{{ dayjs(row.startedAt).format('MM-DD HH:mm') }}</span>
             </div>
           </template>
         </el-table-column>
 
-        <el-table-column label="副本" min-width="128">
+        <el-table-column prop="dungeon" label="副本与团队" min-width="150" sortable="custom">
           <template #default="{ row }">
             <div class="dungeon">
               <span>{{ row.dungeon }}</span>
-              <el-tag v-if="row.difficulty !== '—'" size="small" effect="plain" class="difficulty">
+              <el-tag v-if="row.difficulty" size="small" effect="plain" class="difficulty">
                 {{ row.difficulty }}
               </el-tag>
             </div>
+            <span class="dungeon-sub">{{ row.playerCount }} 人</span>
           </template>
         </el-table-column>
 
-        <el-table-column label="人数" width="64" align="center">
-          <template #default="{ row }">
-            <span class="mono dim">{{ row.playerCount }}</span>
-          </template>
-        </el-table-column>
-
-        <el-table-column label="收入" width="92" align="right">
+        <el-table-column prop="income" label="个人收入" width="100" align="right" sortable="custom">
           <template #default="{ row }">
             <span class="mono">{{ gold(row.income) }}</span>
           </template>
         </el-table-column>
 
-        <el-table-column label="支出" width="92" align="right">
+        <el-table-column
+          prop="expense"
+          label="个人支出"
+          width="100"
+          align="right"
+          sortable="custom"
+        >
           <template #default="{ row }">
             <span class="mono dim">{{ gold(row.expense) }}</span>
           </template>
         </el-table-column>
 
-        <el-table-column label="净额" width="100" align="right">
+        <el-table-column prop="net" label="净额" width="100" align="right" sortable="custom">
           <template #default="{ row }">
             <span class="mono net" :class="row.net > 0 ? 'income' : row.net < 0 ? 'expense' : 'dim'">
               {{ signed(row.net) }}
@@ -397,7 +553,7 @@ function goSetup(): void {
           </template>
         </el-table-column>
 
-        <el-table-column label="来源" width="104" align="center">
+        <el-table-column label="账本状态" width="104" align="center">
           <template #default="{ row }">
             <div class="source">
               <span class="source-main">
@@ -432,11 +588,9 @@ function goSetup(): void {
           </template>
         </el-table-column>
       </el-table>
-    </div>
 
-    <template v-else>
-      <!-- 空态就是新手引导：别让人对着一个空表格猜下一步干什么 -->
-      <div class="empty">
+      <!-- 空库：新手引导。筛不出东西是另一回事，别把两件事混成一句话 -->
+      <div v-else-if="!hasFilter" class="empty">
         <p class="empty-title">还没有账本记录</p>
         <p class="empty-desc">{{ emptyText }}</p>
 
@@ -465,11 +619,38 @@ function goSetup(): void {
         </ol>
 
         <el-button type="primary" @click="goSetup">去配置游戏目录</el-button>
-        <el-button v-if="isDev && realRows.length === 0" link type="info" @click="showMock = true">
-          看示例数据
+        <el-button v-if="isDev" link type="info" @click="showMock = !showMock">
+          {{ showMock ? '看空态' : '看示例数据' }}
         </el-button>
       </div>
-    </template>
+
+      <!-- 有筛选但没命中：给一条退路，别把人扔回新手引导 -->
+      <div v-else class="empty">
+        <p class="empty-title">没有符合条件的记录</p>
+        <p class="empty-desc">当前筛选条件下一条都没有。换个范围，或者清掉筛选看看全部。</p>
+        <el-button @click="resetFilters">清空筛选</el-button>
+      </div>
+
+      <div v-if="rows.length > 0 || hasFilter" class="pager">
+        <span v-if="showMock" class="pager-note">示例数据不分页</span>
+        <template v-else>
+          <span class="pager-note">
+            共 {{ view.total }} 条，全部合计 {{ signed(view.aggregates.netTotal) }}
+          </span>
+          <el-pagination
+            v-model:current-page="page"
+            v-model:page-size="pageSize"
+            :total="view.total"
+            :page-sizes="[20, 50, 100, 200]"
+            layout="sizes, prev, pager, next"
+            size="small"
+            background
+            @current-change="load"
+            @size-change="applyFilters"
+          />
+        </template>
+      </div>
+    </div>
   </PageShell>
 
   <SplitRaidDialog
@@ -487,7 +668,9 @@ function goSetup(): void {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  height: 100%;
+  /* 撑满 PageShell 的内容区：高度确定，下面的表格才有东西可收缩 */
+  flex: 1;
+  min-height: 0;
 }
 
 .empty {
@@ -570,15 +753,28 @@ function goSetup(): void {
 .toolbar {
   display: flex;
   align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 8px 8px;
 }
 
 .search {
-  width: 220px;
+  width: 190px;
 }
 
 .filter {
-  width: 128px;
+  width: 118px;
+}
+
+.filter-wide {
+  width: 138px;
+}
+
+.filter-sm {
+  width: 106px;
+}
+
+.range {
+  width: 226px;
 }
 
 .spacer {
@@ -587,6 +783,7 @@ function goSetup(): void {
 
 .stats {
   display: flex;
+  align-items: center;
   gap: 12px;
 }
 
@@ -613,6 +810,14 @@ function goSetup(): void {
   letter-spacing: -0.2px;
 }
 
+.stat-note {
+  flex: none;
+  max-width: 96px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--el-text-color-placeholder);
+}
+
 .table {
   flex: 1;
   min-height: 0;
@@ -628,8 +833,28 @@ function goSetup(): void {
   background: var(--el-fill-color-lighter);
 }
 
+.table :deep(.el-table__footer .cell) {
+  font-variant-numeric: tabular-nums;
+  color: var(--el-text-color-regular);
+}
+
 .mono {
   font-variant-numeric: tabular-nums;
+}
+
+.school {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--el-text-color-regular);
+}
+
+.school-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
 }
 
 .character {
@@ -647,7 +872,7 @@ function goSetup(): void {
   box-shadow: inset 0 0 0 1px var(--el-border-color-lighter);
 }
 
-.school-dot {
+.xinfa-fallback {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -664,6 +889,8 @@ function goSetup(): void {
   display: flex;
   flex-direction: column;
   line-height: 1.25;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .character-name {
@@ -673,6 +900,17 @@ function goSetup(): void {
 .character-sub {
   font-size: 11px;
   color: var(--el-text-color-secondary);
+  /* 区服 + 心法偶尔很长，宁可省略也不要折成两行把行高撑歪 */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.date {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--el-text-color-secondary);
+  flex: none;
 }
 
 .dungeon {
@@ -683,6 +921,11 @@ function goSetup(): void {
 
 .difficulty {
   transform: scale(0.9);
+}
+
+.dungeon-sub {
+  font-size: 11px;
+  color: var(--el-text-color-secondary);
 }
 
 .income {
@@ -731,11 +974,6 @@ function goSetup(): void {
   opacity: 0.85;
 }
 
-.selection-note {
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
-}
-
 /* 已排除的场次整行压暗：一列标签不够醒目，扫列表时容易漏 */
 .table :deep(.is-excluded) {
   opacity: 0.55;
@@ -743,6 +981,18 @@ function goSetup(): void {
 
 .net {
   font-weight: 600;
+}
+
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+}
+
+.pager-note {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
 }
 </style>
 

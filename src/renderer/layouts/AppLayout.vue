@@ -228,6 +228,14 @@ function goSetup(): void {
   padding: 16px;
   overflow-y: auto;
   background: var(--el-bg-color-page);
+  /*
+   * 列向 flex：子页面（PageShell）能拿到确定高度，表格才有东西可"收缩"。
+   * 不加这条时 .page 的 height:100% 失效，页面按内容自然撑开，
+   * 分页器这类贴在底部的东西会被挤出可视区。
+   */
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
 }
 
 .banner {

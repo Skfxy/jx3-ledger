@@ -38,7 +38,9 @@ defineProps<Props>()
   display: flex;
   flex-direction: column;
   gap: 12px;
-  height: 100%;
+  /* 用 flex 撑满而不是 height:100%：父级是 flex 容器时后者拿不到确定高度 */
+  flex: 1;
+  min-height: 0;
 }
 
 .page-head {
@@ -67,6 +69,8 @@ defineProps<Props>()
   /* 让子页面能自己撑满（账本表格、空态引导都靠这条对齐高度） */
   display: flex;
   flex-direction: column;
+  /* 内容比可视区高时在卡片内部滚，不要溢出到卡片外面 */
+  overflow-y: auto;
   padding: 16px;
   border: 1px solid var(--el-border-color-lighter);
   border-radius: 8px;
