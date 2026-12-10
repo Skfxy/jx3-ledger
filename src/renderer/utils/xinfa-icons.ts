@@ -88,3 +88,11 @@ export function xinfaVisual(xinfa?: string): XinfaVisual {
 export function schoolOfXinfa(xinfa?: string): string {
   return (xinfa && XINFA[xinfa]?.school) || ''
 }
+
+/**
+ * 心法全表，按门派分组给下拉用（人工记账选心法）。
+ * 顺序跟本地图标表一致，不额外排序——同门派的几条天然挨在一起。
+ */
+export const XINFA_OPTIONS: Array<{ name: string; school: string }> = Object.entries(XINFA).map(
+  ([name, meta]) => ({ name, school: meta.school })
+)

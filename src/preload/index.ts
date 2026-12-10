@@ -13,6 +13,8 @@ import type {
   LaunchSettings,
   LedgerRowData,
   LedgerSummary,
+  ManualRaidInput,
+  ManualRaidResult,
   RaidDetailRow,
   RaidExpenses,
   RaidFilter,
@@ -93,7 +95,10 @@ const api = {
     /** 撤销一次改账（按 edit_logs 的快照还原） */
     undo: (logId: number): Promise<EditResult> => ipcRenderer.invoke(IPC.LEDGER_UNDO, logId),
     /** 最近的操作记录 */
-    recentEdits: (): Promise<EditLogEntry[]> => ipcRenderer.invoke(IPC.LEDGER_RECENT_EDITS)
+    recentEdits: (): Promise<EditLogEntry[]> => ipcRenderer.invoke(IPC.LEDGER_RECENT_EDITS),
+    /** 人工记一笔；失败原因原样返回给表单显示 */
+    createManual: (input: ManualRaidInput): Promise<ManualRaidResult> =>
+      ipcRenderer.invoke(IPC.LEDGER_MANUAL_CREATE, input)
   },
   character: {
     /** 角色档案 + 各自的场次与收支 */

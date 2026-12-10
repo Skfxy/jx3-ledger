@@ -6,6 +6,7 @@ import type {
   EditResult,
   LedgerRowData,
   LedgerSummary,
+  ManualRaidResult,
   RaidDetailRow,
   RaidExpenses,
   RaidFilter,
@@ -13,7 +14,7 @@ import type {
   StatisticsData
 } from '@shared/types'
 import { getDatabaseHandle } from '@main/database/runtime'
-import { getLedgerSummary, listRaids } from '@main/services/ledger-store'
+import { createManualRaid, getLedgerSummary, listRaids } from '@main/services/ledger-store'
 import {
   listRaidExpenses,
   queryCharacters,
@@ -197,6 +198,30 @@ export function registerLedgerIpc(): void {
       console.error('[ledger] 读取操作记录失败:', error)
       return []
     }
+  })
+
+  ipcMain.handle(IPC.LEDGER_MANUAL_CREATE, (_event, input: unknown): ManualRaidResult => {
+    const db = getDatabaseHandle()?.db
+    if (!db) return { ok: false, reason: '数据库还没就绪' }
+    if (!isPlainObject(input)) return { ok: false, reason: '参数不合法' }
+
+    // 渲染层传来的东西一律当不可信输入：类型不对就当空，交给服务层统一报错
+    const text = (key: string): string => (typeof input[key] === 'string' ? (input[key] as string) : '')
+    const money = (key: string): number =>
+      typeof input[key] === 'number' ? (input[key] as number) : Number.NaN
+
+    const result = createManualRaid(db, {
+      characterName: text('characterName'),
+      server: text('server'),
+      school: text('school'),
+      dungeonName: text('dungeonName'),
+      startedAt: text('startedAt'),
+      income: money('income'),
+      expense: money('expense'),
+      note: text('note')
+    })
+    if (result.ok) notifyLedgerChanged()
+    return result
   })
 }
 

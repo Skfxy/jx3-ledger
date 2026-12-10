@@ -417,6 +417,27 @@ export type EditResult =
   | { ok: true; logId: number; raidId: number }
   | { ok: false; reason: string }
 
+/** 人工记一笔的表单内容；金额单位金，主进程再校验一遍 */
+export interface ManualRaidInput {
+  characterName: string
+  /** 留空按「未知」存，和自动导入取不到区服时一致 */
+  server: string
+  /** 心法；空串表示没填 */
+  school: string
+  dungeonName: string
+  /** 渲染层已合成好的 ISO 时刻（日期 + 可选时间，没填算当天 00:00） */
+  startedAt: string
+  income: number
+  expense: number
+  note: string
+}
+
+/**
+ * 人工新建的结果。
+ * 不复用 `EditResult`：那个带 `logId`，而新建一笔没有可撤销的改账快照，硬塞一个 0 会骗人。
+ */
+export type ManualRaidResult = { ok: true; raidId: number } | { ok: false; reason: string }
+
 /** 操作记录一条，用于「最近操作」列表与撤销 */
 export interface EditLogEntry {
   id: number

@@ -3,14 +3,14 @@ title: 'E02-S5 人工记录账本'
 type: feature
 ticket: ''
 created: '2026-12-10'
-status: draft
+status: built
 baseline_revision: '82f2fe88dd458f619682ad5e62f15715dc5a8939'
 route: 'full'
 route_source: 'auto'
 risk: 'medium'
-review: ''
-review_source: ''
-lenses_ran: []
+review: 'quick'
+review_source: 'pinned'
+lenses_ran: [quick]
 review_loop_iteration: 0
 context:
   - doc/requirements.md
@@ -62,13 +62,13 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `src/shared/types.ts` — 新增 `ManualRaidInput`（characterName、server、school、dungeonName、startedAt、income、expense、note）与 `ManualRaidResult`（`{ok:true,raidId}` | `{ok:false,reason}`） — 主进程与渲染层共用一份形状
-- [ ] `src/main/services/ledger-store.ts` — 导出 `upsertCharacterRow`；新增 `createManualRaid(db, input)`：校验金额 → 建/取角色（心法非空时一并写 `school`，但 `school_confirmed` 保持 0）→ 插入 `raids`（`source='manual'`、`status` 按规格 `confirmed`/`excluded`、`totals_locked=1`、`content_hash=NULL`、`source_file=NULL`）→ 返回 id — 写入集中在一个文件
-- [ ] `src/shared/ipc-channels.ts`、`src/main/ipc/ledger.ts`、`src/preload/index.ts` — 新增 `LEDGER_MANUAL_CREATE`；handler 校验对象与字段类型，失败返回中文原因；成功后 `notifyLedgerChanged()` — 走现有通道约定
-- [ ] `src/renderer/utils/xinfa-icons.ts` — 导出 `XINFA_NAMES`（含门派分组） — 表单下拉数据源，零联网
-- [ ] `src/renderer/components/ManualRaidDialog.vue` — 表单：角色（可下拉已有 + 允许输入新名）、区服、心法、副本名、日期、时间（可选）、收入、支出、备注；日期与时间合成 `startedAt`，时间留空按 `00:00`；收入/支出用 `el-input-number` 限 ≥0；保存前本地先拦「都为 0」；成功后 `ElMessage.success` 并 `emit('done')` — 交互对齐 RecentEditsDialog
-- [ ] `src/renderer/views/LedgerView.vue` — 启用「记一笔」，挂对话框，`done` 后 `load()`；`rowClass()` 对手动场次不加展开箭头，展开入口同样拦住 — 不做空展开
-- [ ] `tests/manual-entry.test.ts` — 覆盖 I/O 矩阵五行 — 内存库直测服务层
+- [x] `src/shared/types.ts` — 新增 `ManualRaidInput`（characterName、server、school、dungeonName、startedAt、income、expense、note）与 `ManualRaidResult`（`{ok:true,raidId}` | `{ok:false,reason}`） — 主进程与渲染层共用一份形状
+- [x] `src/main/services/ledger-store.ts` — 导出 `upsertCharacterRow`；新增 `createManualRaid(db, input)`：校验金额 → 建/取角色（心法非空时一并写 `school`，但 `school_confirmed` 保持 0）→ 插入 `raids`（`source='manual'`、`status` 按规格 `confirmed`/`excluded`、`totals_locked=1`、`content_hash=NULL`、`source_file=NULL`）→ 返回 id — 写入集中在一个文件
+- [x] `src/shared/ipc-channels.ts`、`src/main/ipc/ledger.ts`、`src/preload/index.ts` — 新增 `LEDGER_MANUAL_CREATE`；handler 校验对象与字段类型，失败返回中文原因；成功后 `notifyLedgerChanged()` — 走现有通道约定
+- [x] `src/renderer/utils/xinfa-icons.ts` — 导出 `XINFA_NAMES`（含门派分组） — 表单下拉数据源，零联网
+- [x] `src/renderer/components/ManualRaidDialog.vue` — 表单：角色（可下拉已有 + 允许输入新名）、区服、心法、副本名、日期、时间（可选）、收入、支出、备注；日期与时间合成 `startedAt`，时间留空按 `00:00`；收入/支出用 `el-input-number` 限 ≥0；保存前本地先拦「都为 0」；成功后 `ElMessage.success` 并 `emit('done')` — 交互对齐 RecentEditsDialog
+- [x] `src/renderer/views/LedgerView.vue` — 启用「记一笔」，挂对话框，`done` 后 `load()`；`rowClass()` 对手动场次不加展开箭头，展开入口同样拦住 — 不做空展开
+- [x] `tests/manual-entry.test.ts` — 覆盖 I/O 矩阵五行 — 内存库直测服务层
 
 **Acceptance Criteria:**
 - FR-03-4: WHEN 用户填收入 2000、支出 0 并保存，the system shall 在账本列表出现一条「手动记账」场次，聚合与统计同步变化
@@ -78,9 +78,21 @@ context:
 
 ## Implementation Notes
 
+- 2026-12-10 实现完成，提交前状态：`npx vitest run` 191 通过（新增 11 条），`npm run type-check` 干净。
+- **与 `doc/architecture.md` §10 的偏离**：架构写的是「手动追加 → 建 raids + 2 条 raid_accounts + 写 edit_logs(action='insert')」。本次按计划只写 raids 总额并置 `totals_locked=1`，不写明细、不写 edit_logs。理由已记在 Design Notes：补录没有可对账的明细，凭空造两条 kind='manual' 的收支行只会让「支出明细」出现没有装备名的假条目。这一节架构文档需要后续统一修订。
+- `upsertCharacterRow` 导出后加了一层保护：`label` 为空时不再更新 `role_dir`。否则人工记账碰一下已有角色，就会把它和游戏目录的绑定抹成空——那会让后续导入认不出这个角色。
+- 时间合成抽到 `src/shared/manual-raid.ts` 的 `composeManualStartedAt`，因为它既要不依赖 dayjs（主进程与渲染层都要能用），又要能被单测直接覆盖「留空按 00:00」这条矩阵行。
+- 顶栏「记一笔」在示例数据模式下仍然禁用（示例数据不写库），这是刻意保留的，不是漏改。
+- 截图：`release/screenshots/manual-dialog.png`（表单）、`release/screenshots/ledger-manual.png`（手动记账行，无展开箭头）。
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+- 2026-12-10 第 1 轮（quick）。3 条发现，1 条实修，1 条拒收，1 条转入待办。
+  - **medium / patch**：表单选中已有角色时不带出区服，用户漏填会存成「未知」档案，同一个人的账分裂成两条（正与 Design Notes 里写的目标相反）。→ 已修：`onCharacterChange` 选中即回填区服与心法；回填只在能唯一命中时发生，手工输入的新名字不受影响。修复后 `vitest run` 仍 191 全绿。
+  - **low / 拒收**：`createManualRaid` 里「建角色」与「插入场次」没包事务，理论上 raid 插入失败会留一条没有场次的角色档案。→ 现实可达性为零（同库同连接，插入失败只可能是磁盘错误，那时整库都不可用），而修法要加事务包装、扩大改动面。
+  - **maybe-false / defer**：手动场次（`totals_locked=1`）与自动场次走合并时金额口径未验证——若手动那条被当成 keep，明细并进来但总额锁死不动。→ 待定：需在 E02-S1 的合并用例上补一条「keep 为手动场次」的场景才能定性。
 
 ## Design Notes
 

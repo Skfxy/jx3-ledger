@@ -16,6 +16,7 @@ import { parseDungeonScale, SCALE_LABEL } from '@shared/dungeon-scale'
 import PageShell from '@renderer/components/PageShell.vue'
 import SplitRaidDialog from '@renderer/components/SplitRaidDialog.vue'
 import RecentEditsDialog from '@renderer/components/RecentEditsDialog.vue'
+import ManualRaidDialog from '@renderer/components/ManualRaidDialog.vue'
 import { useAppStore } from '@renderer/stores/app'
 import { MOCK_EXPENSES, MOCK_ROWS } from '@renderer/mocks/ledger-mock'
 import type { LedgerRow } from '@renderer/mocks/ledger-mock'
@@ -83,6 +84,7 @@ const canEdit = computed(() => !showMock.value)
 const splitOpen = ref(false)
 const splitTarget = ref<LedgerRowData | null>(null)
 const editsOpen = ref(false)
+const manualOpen = ref(false)
 
 const tableRef = ref<TableInstance>()
 
@@ -270,8 +272,8 @@ function sourceIcon(row: LedgerRowData): string {
 function rowClass(payload: { row: LedgerRowData }): string {
   const classes: string[] = []
   if (payload.row.status === 'excluded') classes.push('is-excluded')
-  // 没有支出的场次没有可展开的东西，箭头留着只会让人白点一次
-  if (!(payload.row.expense > 0)) classes.push('row-no-expand')
+  // 没有支出的场次、以及人工补录的场次都没有可展开的东西，箭头留着只会让人白点一次
+  if (payload.row.source === 'manual' || !(payload.row.expense > 0)) classes.push('row-no-expand')
   return classes.join(' ')
 }
 
@@ -286,7 +288,7 @@ function isOtherScale(row: LedgerRowData): boolean {
 
 /** 点支出数字直接展开：比让用户去找最左边那条细箭头好找 */
 function toggleExpense(row: LedgerRowData): void {
-  if (!(row.expense > 0) || !tableRef.value) return
+  if (row.source === 'manual' || !(row.expense > 0) || !tableRef.value) return
   tableRef.value.toggleRowExpansion(row)
 }
 
@@ -580,9 +582,17 @@ function goSetup(): void {
 
         <el-button size="small" :disabled="!canEdit" @click="editsOpen = true">最近改账</el-button>
 
-        <el-tooltip content="人工记录账本（E02-S5 接入）" placement="top">
+        <el-tooltip content="人工补记一场：忘了开工具也能入账" placement="top">
           <span>
-            <el-button size="small" type="primary" disabled>记一笔</el-button>
+            <el-button
+              size="small"
+              type="primary"
+              :disabled="showMock"
+              data-testid="manual-button"
+              @click="manualOpen = true"
+            >
+              记一笔
+            </el-button>
           </span>
         </el-tooltip>
       </div>
@@ -890,6 +900,8 @@ function goSetup(): void {
   />
 
   <RecentEditsDialog v-model="editsOpen" @done="load" />
+
+  <ManualRaidDialog v-model="manualOpen" @done="load" />
 </template>
 
 <style scoped>

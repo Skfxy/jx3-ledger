@@ -52,6 +52,8 @@ export const IPC = {
   LEDGER_UNDO: 'ledger:undo',
   /** 账本：最近的操作记录 */
   LEDGER_RECENT_EDITS: 'ledger:recent-edits',
+  /** 账本：人工记一笔（E02-S5） */
+  LEDGER_MANUAL_CREATE: 'ledger:manual-create',
 
   /** 角色：档案 + 各自的场次与收支 */
   CHARACTER_LIST: 'character:list',

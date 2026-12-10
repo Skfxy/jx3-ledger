@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type Database from 'better-sqlite3'
-import type { LedgerRowData, LedgerSummary } from '@shared/types'
+import type { LedgerRowData, LedgerSummary, ManualRaidInput, ManualRaidResult } from '@shared/types'
 import { countsInStats, parseDungeonScale, SCALE_EXCLUDED_NOTE } from '@shared/dungeon-scale'
 import { characterNameOf } from '@main/services/game-dir'
 import type { ParsedArchive } from '@main/services/gkp-parse'
@@ -266,16 +266,19 @@ function upsertCharacter(db: Db, label: string, archive: ParsedArchive): number 
   return upsertCharacterRow(db, characterName(archive, label), serverFromLabel(label), label)
 }
 
-function upsertCharacterRow(db: Db, name: string, server: string, label: string): number {
+export function upsertCharacterRow(db: Db, name: string, server: string, label: string): number {
   const existing = db
     .prepare('SELECT id FROM characters WHERE name = ? AND server = ?')
     .get(name, server) as { id: number } | undefined
   if (existing) {
-    db.prepare('UPDATE characters SET role_dir = ?, updated_at = ? WHERE id = ?').run(
-      label,
-      nowIso(),
-      existing.id
-    )
+    // 人工记账没有角色目录，空 label 不能把已经绑好的 role_dir 抹掉
+    if (label) {
+      db.prepare('UPDATE characters SET role_dir = ?, updated_at = ? WHERE id = ?').run(
+        label,
+        nowIso(),
+        existing.id
+      )
+    }
     return existing.id
   }
 
@@ -284,7 +287,7 @@ function upsertCharacterRow(db: Db, name: string, server: string, label: string)
       `INSERT INTO characters (name, server, school, school_confirmed, role_dir, created_at, updated_at)
        VALUES (?, ?, NULL, 0, ?, ?, ?)`
     )
-    .run(name, server, label, nowIso(), nowIso())
+    .run(name, server, label || null, nowIso(), nowIso())
   return Number(info.lastInsertRowid)
 }
 
@@ -352,6 +355,72 @@ function buildNote(extra: string | null | undefined, includeInStats: number): st
     (part): part is string => Boolean(part)
   )
   return parts.length > 0 ? parts.join('；') : null
+}
+
+/**
+ * 人工记一笔（E02-S5）。
+ *
+ * 不走「场次 + 明细」那套：补录只有总额，没有能对账的明细行，
+ * 所以金额直接落在 `raids` 上并置 `totals_locked`，后续任何重算都不许覆盖它。
+ */
+export function createManualRaid(db: Db, input: ManualRaidInput): ManualRaidResult {
+  const name = input.characterName.trim()
+  if (!name) return { ok: false, reason: '角色名不能为空' }
+
+  const dungeon = input.dungeonName.trim()
+  if (!dungeon) return { ok: false, reason: '副本名不能为空' }
+
+  const income = Number(input.income)
+  const expense = Number(input.expense)
+  if (!Number.isFinite(income) || !Number.isFinite(expense)) {
+    return { ok: false, reason: '金额必须是不小于 0 的数字' }
+  }
+  if (income < 0 || expense < 0) return { ok: false, reason: '金额不能为负' }
+  if (income === 0 && expense === 0) return { ok: false, reason: '收入和支出至少填一项' }
+
+  const startedMs = Date.parse(input.startedAt)
+  if (Number.isNaN(startedMs)) return { ok: false, reason: '日期不合法' }
+  const startedAt = new Date(startedMs).toISOString()
+
+  const characterId = upsertCharacterRow(db, name, input.server.trim() || '未知', '')
+  const school = input.school.trim()
+  if (school) {
+    // 只写值、不置 school_confirmed：那一位留给 E02-S6 的心法推断与确认
+    db.prepare('UPDATE characters SET school = ?, updated_at = ? WHERE id = ?').run(
+      school,
+      nowIso(),
+      characterId
+    )
+  }
+
+  // 5 人本照收，但按既有口径标成不计入统计
+  const includeInStats = countsInStats(parseDungeonScale(dungeon)) ? 1 : 0
+  const now = nowIso()
+  const info = db
+    .prepare(
+      `INSERT INTO raids (
+         character_id, dungeon_name, difficulty, started_at, ended_at,
+         player_count, player_count_confirmed, include_in_stats,
+         status, source, source_file, content_hash,
+         income_total, expense_total, net_total, note, totals_locked, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, NULL, NULL, 0, ?, ?, 'manual', NULL, NULL, ?, ?, ?, ?, 1, ?, ?)`
+    )
+    .run(
+      characterId,
+      dungeon,
+      inferDifficulty(dungeon),
+      startedAt,
+      includeInStats,
+      includeInStats === 1 ? 'confirmed' : 'excluded',
+      income,
+      expense,
+      income - expense,
+      buildNote(input.note, includeInStats),
+      now,
+      now
+    )
+
+  return { ok: true, raidId: Number(info.lastInsertRowid) }
 }
 
 function insertLoot(db: Db, raidId: number, archive: ParsedArchive): void {
