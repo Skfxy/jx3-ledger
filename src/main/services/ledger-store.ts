@@ -104,6 +104,70 @@ export function importArchive(db: Db, archive: ParsedArchive, meta: ImportMeta):
   }
 }
 
+/** 只建了场次、还没有明细时的备注 */
+export const META_ONLY_NOTE = '明细待补：归档是加密格式，收支将按聊天记录补齐'
+
+export interface FileRaidSeed {
+  dungeonName: string
+  startedAt?: string
+}
+
+/**
+ * 只凭归档文件名建一条空场次。
+ *
+ * 加密归档读不出内容，但「这个文件出现」本身就是这一场发生过的最可靠证据：
+ * 文件名里有开始时间、副本名、难度，够用来切聊天记录的时间窗。
+ * 这里刻意不写 loot / accounts —— 明细由聊天记录补齐（见 chat-import），
+ * 两条链路按 `raids.content_hash` 对齐，谁先到都不会重复建账。
+ */
+export function ensureRaidFromFile(
+  db: Db,
+  meta: ImportMeta,
+  seed: FileRaidSeed
+): ImportOutcome {
+  const signature = signatureOf(meta)
+
+  const sameContent = db
+    .prepare('SELECT id FROM raids WHERE content_hash = ?')
+    .get(meta.contentHash) as { id: number } | undefined
+  if (sameContent) {
+    return { status: 'duplicate', raidId: sameContent.id, reason: 'content-hash' }
+  }
+
+  try {
+    const run = db.transaction((): number => {
+      const name = characterNameOf(meta.characterLabel) || '未知角色'
+      const characterId = upsertCharacterRow(
+        db,
+        name,
+        serverFromLabel(meta.characterLabel),
+        meta.characterLabel
+      )
+      const raidId = insertRaidRow(db, {
+        characterId,
+        dungeonName: seed.dungeonName || '未知副本',
+        startedAt: seed.startedAt ?? nowIso(),
+        difficulty: inferDifficulty(seed.dungeonName),
+        playerCount: 0,
+        sourcePath: meta.sourcePath,
+        contentHash: meta.contentHash,
+        note: META_ONLY_NOTE
+      })
+      writeImportLog(db, meta, signature, 'success', '仅建立场次（归档加密，明细待补）')
+      return raidId
+    })
+    return { status: 'success', raidId: run() }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    try {
+      writeImportLog(db, meta, signature, 'parse_error', message)
+    } catch (logError) {
+      console.error('[ledger-store] 连失败日志都写不进去:', logError)
+    }
+    return { status: 'failed', error: message }
+  }
+}
+
 /** 归档文件名里常见的难度后缀；识别不到就留空，让用户填 */
 function inferDifficulty(dungeonName: string): string | null {
   if (dungeonName.includes('挑战')) return '挑战'
@@ -133,9 +197,10 @@ function characterName(archive: ParsedArchive, label: string): string {
 }
 
 function upsertCharacter(db: Db, label: string, archive: ParsedArchive): number {
-  const name = characterName(archive, label)
-  const server = serverFromLabel(label)
+  return upsertCharacterRow(db, characterName(archive, label), serverFromLabel(label), label)
+}
 
+function upsertCharacterRow(db: Db, name: string, server: string, label: string): number {
   const existing = db
     .prepare('SELECT id FROM characters WHERE name = ? AND server = ?')
     .get(name, server) as { id: number } | undefined
@@ -163,10 +228,32 @@ function insertRaid(
   archive: ParsedArchive,
   meta: ImportMeta
 ): number {
-  const startedAt = archive.startedAt ?? nowIso()
-  const dungeonName = archive.dungeonName || '未知副本'
+  return insertRaidRow(db, {
+    characterId,
+    dungeonName: archive.dungeonName || '未知副本',
+    startedAt: archive.startedAt ?? nowIso(),
+    difficulty: inferDifficulty(archive.dungeonName),
+    playerCount: archive.participants.length,
+    sourcePath: meta.sourcePath,
+    contentHash: meta.contentHash,
+    note: null
+  })
+}
+
+interface RaidRowInput {
+  characterId: number
+  dungeonName: string
+  startedAt: string
+  difficulty: string | null
+  playerCount: number
+  sourcePath: string
+  contentHash: string
+  note: string | null
+}
+
+function insertRaidRow(db: Db, input: RaidRowInput): number {
   // 规格在入库时落一次：5 人本不该进统计，往后再改判定规则也不影响已记的账
-  const includeInStats = countsInStats(parseDungeonScale(dungeonName)) ? 1 : 0
+  const includeInStats = countsInStats(parseDungeonScale(input.dungeonName)) ? 1 : 0
   const info = db
     .prepare(
       `INSERT INTO raids (
@@ -177,20 +264,28 @@ function insertRaid(
        ) VALUES (?, ?, ?, ?, NULL, ?, 0, ?, ?, 'auto', ?, ?, 0, 0, 0, ?, ?, ?)`
     )
     .run(
-      characterId,
-      dungeonName,
-      inferDifficulty(archive.dungeonName),
-      startedAt,
-      archive.participants.length,
+      input.characterId,
+      input.dungeonName,
+      input.difficulty,
+      input.startedAt,
+      input.playerCount,
       includeInStats,
       includeInStats === 1 ? 'draft' : 'excluded',
-      meta.sourcePath,
-      meta.contentHash,
-      includeInStats === 1 ? null : SCALE_EXCLUDED_NOTE,
+      input.sourcePath,
+      input.contentHash,
+      buildNote(input.note, includeInStats),
       nowIso(),
       nowIso()
     )
   return Number(info.lastInsertRowid)
+}
+
+/** 备注可能有两层含义（为什么没明细 / 为什么不计入统计），都要留下 */
+function buildNote(extra: string | null | undefined, includeInStats: number): string | null {
+  const parts = [extra, includeInStats === 1 ? null : SCALE_EXCLUDED_NOTE].filter(
+    (part): part is string => Boolean(part)
+  )
+  return parts.length > 0 ? parts.join('；') : null
 }
 
 function insertLoot(db: Db, raidId: number, archive: ParsedArchive): void {

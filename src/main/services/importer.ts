@@ -5,9 +5,14 @@ import type Database from 'better-sqlite3'
 import { GKP_CURRENT_FILE } from '@shared/constants'
 import type { BackfillProgress } from '@shared/types'
 import { characterNameOf, collectGkpFiles } from '@main/services/game-dir'
-import { parseGkpBuffer } from '@main/services/gkp-parse'
+import { parseArchiveName, parseGkpBuffer } from '@main/services/gkp-parse'
 import type { Snapshot } from '@main/services/gkp-watcher'
-import { hasContentHash, importArchive, recordImportFailure } from '@main/services/ledger-store'
+import {
+  ensureRaidFromFile,
+  hasContentHash,
+  importArchive,
+  recordImportFailure
+} from '@main/services/ledger-store'
 import type { ImportOutcome } from '@main/services/ledger-store'
 import { logError } from '@main/services/logger'
 
@@ -37,6 +42,33 @@ function currentDb(): Db | null {
 
 function sha1(buffer: Buffer): string {
   return createHash('sha1').update(buffer).digest('hex')
+}
+
+/** 回顾窗口：只有最近几天产生的加密归档才建场次 */
+const META_ONLY_WINDOW_MS = 3 * 24 * 60 * 60 * 1000
+
+/**
+ * 加密归档读不出内容，但文件名够用来记「这一场发生过」：
+ * `2026-12-09-21-47-14_25人普通洛阳之战.gkp.jx3dat` → 开始时间 + 副本名。
+ *
+ * 只对最近的归档生效。历史存量里上千份都是加密的，全建出来就是一堆凭空冒出的空账，
+ * 反而把真账淹没。窗口外的照旧只记一条 parse_error。
+ */
+function seedRaidFromEncrypted(
+  db: Db,
+  meta: { sourcePath: string; characterLabel: string; contentHash: string; rawCopyPath?: string },
+  fileName: string
+): void {
+  const nameInfo = parseArchiveName(fileName)
+  if (!nameInfo.startedAt) return
+  const startedAt = Date.parse(nameInfo.startedAt)
+  if (!Number.isFinite(startedAt) || Date.now() - startedAt > META_ONLY_WINDOW_MS) return
+
+  const outcome = ensureRaidFromFile(db, meta, {
+    dungeonName: nameInfo.dungeonName ?? '未知副本',
+    startedAt: nameInfo.startedAt
+  })
+  console.info(`[import] 加密归档，仅建场次：${fileName} → ${outcome.status}`)
 }
 
 /**
@@ -73,6 +105,7 @@ export function importSnapshot(snapshot: Snapshot): ImportOutcome | null {
   })
   if (!parsed.ok) {
     recordImportFailure(db, meta, `解析失败（${parsed.reason}）：${parsed.message}`)
+    if (parsed.reason === 'encrypted') seedRaidFromEncrypted(db, meta, snapshot.fileName)
     return { status: 'failed', error: parsed.message }
   }
 
@@ -212,6 +245,7 @@ async function runBackfill(
     if (!parsed.ok) {
       stats.failed += 1
       recordImportFailure(db, meta, `解析失败（${parsed.reason}）：${parsed.message}`)
+      if (parsed.reason === 'encrypted') seedRaidFromEncrypted(db, meta, file.name)
       continue
     }
 

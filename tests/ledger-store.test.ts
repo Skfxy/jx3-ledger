@@ -7,6 +7,7 @@ import type { DatabaseHandle } from '@main/database/connect'
 import type { ParsedAccount, ParsedArchive, ParsedLoot } from '@main/services/gkp-parse'
 import {
   countRaids,
+  ensureRaidFromFile,
   getLedgerSummary,
   getTodaySummary,
   hasContentHash,
@@ -389,5 +390,46 @@ describe('serverFromLabel', () => {
   it('只有账号 UID 层时返回未知，不猜', () => {
     expect(serverFromLabel('198158383609986661@zhcn_hd/素霏')).toBe('未知')
     expect(serverFromLabel('素霏')).toBe('未知')
+  })
+})
+
+describe('ensureRaidFromFile · 加密归档只建场次', () => {
+  it('按文件名落出一场，带规格、难度与待补备注', () => {
+    const db = makeDb()
+    const outcome = ensureRaidFromFile(db.db, meta({ contentHash: 'enc-1' }), {
+      dungeonName: '25人普通洛阳之战',
+      startedAt: '2026-12-09T21:47:14+08:00'
+    })
+    expect(outcome.status).toBe('success')
+
+    const row = db.db.prepare('SELECT * FROM raids').get() as Record<string, unknown>
+    expect(row.dungeon_name).toBe('25人普通洛阳之战')
+    expect(row.difficulty).toBe('普通')
+    expect(row.started_at).toBe('2026-12-09T21:47:14+08:00')
+    expect(row.include_in_stats).toBe(1)
+    expect(row.status).toBe('draft')
+    expect(row.player_count).toBe(0)
+    expect(String(row.note)).toContain('明细待补')
+    expect(Number(row.expense_total)).toBe(0)
+  })
+
+  it('同一份字节再调一次不会建第二场', () => {
+    const db = makeDb()
+    const seed = { dungeonName: '25人英雄洛阳之战', startedAt: '2026-12-09T20:15:51+08:00' }
+    const first = ensureRaidFromFile(db.db, meta({ contentHash: 'enc-2' }), seed)
+    const second = ensureRaidFromFile(db.db, meta({ contentHash: 'enc-2' }), seed)
+    expect(first.status).toBe('success')
+    expect(second.status).toBe('duplicate')
+    expect(countRaids(db.db)).toBe(1)
+  })
+
+  it('5 人本照样建，但不计入统计，两条备注都在', () => {
+    const db = makeDb()
+    ensureRaidFromFile(db.db, meta({ contentHash: 'enc-3' }), { dungeonName: '无量宫' })
+    const row = db.db.prepare('SELECT * FROM raids').get() as Record<string, unknown>
+    expect(row.include_in_stats).toBe(0)
+    expect(row.status).toBe('excluded')
+    expect(String(row.note)).toContain('明细待补')
+    expect(String(row.note)).toContain('5 人本')
   })
 })
