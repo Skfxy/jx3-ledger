@@ -288,3 +288,22 @@ describe('parseGkpBuffer · 容错', () => {
 afterAll(() => {
   // 临时目录在各用例内自行清理；这里只留钩子，防止将来加重资源没处收
 })
+
+describe('parseGkpBuffer · 加密容器', () => {
+  it('高熵字节判成 encrypted，并给出可操作提示', () => {
+    // 真机样本的熵是 7.99 bit/byte、256 种字节值全出现，用真随机近似它
+    const noise = Buffer.from(
+      Array.from({ length: 4096 }, (_, index) => (index * 197 + 91) % 256)
+    )
+    const result = parseGkpBuffer(noise, ARCHIVE_NAME)
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.reason).toBe('encrypted')
+    expect(result.message).toContain('数据保存模式')
+  })
+
+  it('明文 Lua 不会被误判成加密', () => {
+    const result = parseGkpBuffer(textSample(), ARCHIVE_NAME, { character: '素霏' })
+    expect(result.ok).toBe(true)
+  })
+})

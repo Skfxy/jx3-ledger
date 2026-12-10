@@ -91,7 +91,15 @@ export interface ParsedArchive {
   warnings: ParseWarning[]
 }
 
-export type ParseFailureReason = 'empty' | 'read' | 'container' | 'decode' | 'not-gkp' | 'syntax'
+export type ParseFailureReason =
+  | 'empty'
+  | 'read'
+  | 'container'
+  | 'decode'
+  | 'not-gkp'
+  | 'syntax'
+  /** 加密容器：不是我们读不懂，而是它本来就不打算被外部读 */
+  | 'encrypted'
 
 export type ParseResult =
   | { ok: true; archive: ParsedArchive }
@@ -111,6 +119,47 @@ const ARCHIVE_NAME_RE =
   /^(\d{4})-(\d{2})-(\d{2})(?:-(\d{2})-(\d{2})-(\d{2}))?(?:-(\d+))?(?:_(.+?))?\.gkp\.jx3dat$/i
 
 const GBK_REPLACEMENT = '\uFFFD'
+
+/**
+ * 茗伊新版的「数据保存模式 = 加密压缩」产物。
+ *
+ * 真机样本（2026-12-09 两场副本、共 4 份）实测：整份文件熵 7.99 bit/byte，
+ * 256 种字节值全出现，头部每份都不同；KData 签名（offset 2 为 0x4b44）、
+ * Binary 签名（`LuaData `）、zlib/gzip/brotli/zstd/lzf 全部对不上。
+ * 也就是说它不是「读不懂」，而是加密过的——再怎么改解码逻辑都读不出来。
+ *
+ * 所以这里不做任何暴力尝试，只负责把它认出来，并把「用户该做什么」讲清楚。
+ */
+const ENCRYPTED_MESSAGE =
+  '这是茗伊的加密格式，不是文本也不是 KData，程序读不了。' +
+  '请在游戏里打开 茗伊插件集 → 数据设置，把「数据保存模式」改成明文（单行原始格式或多行缩进格式），' +
+  '之后新产生的记录就能读；已经加密写入的旧文件无法回溯解密。'
+
+/** 判断一坨字节是否像加密数据：几乎不可打印 + 高熵 */
+function looksEncrypted(buffer: Buffer): boolean {
+  const sample = buffer.subarray(0, Math.min(buffer.byteLength, 65536))
+  if (sample.byteLength < 16) return false
+
+  let printable = 0
+  for (const byte of sample) {
+    if ((byte >= 0x20 && byte < 0x7f) || byte === 0x09 || byte === 0x0a || byte === 0x0d) {
+      printable += 1
+    }
+  }
+  // 明文 Lua 表里 {}[]=" 和关键字占大头，可打印比例远高于一半
+  if (printable / sample.byteLength > 0.55) return false
+
+  const freq = new Uint32Array(256)
+  for (const byte of sample) freq[byte] += 1
+  let entropy = 0
+  for (const count of freq) {
+    if (count === 0) continue
+    const p = count / sample.byteLength
+    entropy -= p * Math.log2(p)
+  }
+  // 压缩或加密都在 7.5 以上，明文 Lua 通常 4~5
+  return entropy > 6.5
+}
 
 /** 时间的合理区间：2000-01-01 ~ 2100-01-01，超出多半是字段错位 */
 const MIN_EPOCH_SECONDS = 946_684_800
@@ -175,6 +224,15 @@ export function parseGkpBuffer(
   }
 
   let table: Record<string, unknown>
+  if (unpacked.container === 'text' && looksEncrypted(buffer)) {
+    return {
+      ok: false,
+      reason: 'encrypted',
+      message: ENCRYPTED_MESSAGE,
+      container: 'text'
+    }
+  }
+
   try {
     const value = unpacked.value !== undefined ? unpacked.value : parseLuaText(unpacked.text ?? '')
     const record = asRecord(value)
