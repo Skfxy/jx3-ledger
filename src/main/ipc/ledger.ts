@@ -2,11 +2,13 @@ import { ipcMain } from 'electron'
 import { IPC } from '@shared/ipc-channels'
 import type {
   CharacterRow,
+  CharacterSchoolResult,
   EditLogEntry,
   EditResult,
   LedgerRowData,
   LedgerSummary,
   ManualRaidResult,
+  PendingCharacter,
   RaidDetailRow,
   RaidExpenses,
   RaidFilter,
@@ -30,6 +32,10 @@ import {
   undoEdit
 } from '@main/services/ledger-edit'
 import { refreshTraySummary } from '@main/services/tray'
+import {
+  listUnconfirmedCharacters,
+  setCharacterSchool
+} from '@main/services/character-school'
 import { getMainWindow } from '@main/window'
 
 /**
@@ -58,6 +64,37 @@ export function registerLedgerIpc(): void {
     } catch (error) {
       console.error('[character] 读取角色失败:', error)
       return []
+    }
+  })
+
+  ipcMain.handle(IPC.CHARACTER_SCHOOL_PENDING, (): PendingCharacter[] => {
+    const db = getDatabaseHandle()?.db
+    if (!db) return []
+    try {
+      return listUnconfirmedCharacters(db)
+    } catch (error) {
+      console.error('[character] 读待确认心法失败:', error)
+      return []
+    }
+  })
+
+  ipcMain.handle(IPC.CHARACTER_SCHOOL_SET, (_event, payload: unknown): CharacterSchoolResult => {
+    const db = getDatabaseHandle()?.db
+    if (!db) return { ok: false, reason: 'not-found' }
+
+    // 渲染层传来的一切都当不可信：id 必须是正整数，心法必须是字符串
+    const input = (payload ?? {}) as { characterId?: unknown; school?: unknown }
+    const characterId = Number(input.characterId)
+    if (!Number.isInteger(characterId) || characterId <= 0) {
+      return { ok: false, reason: 'not-found' }
+    }
+    if (typeof input.school !== 'string') return { ok: false, reason: 'unknown-school' }
+
+    try {
+      return setCharacterSchool(db, { characterId, school: input.school })
+    } catch (error) {
+      console.error('[character] 写心法失败:', error)
+      return { ok: false, reason: 'not-found' }
     }
   })
 

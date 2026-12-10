@@ -2,25 +2,47 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import type { CharacterRow } from '@shared/types'
+import type { CharacterRow, PendingCharacter } from '@shared/types'
 import PageShell from '@renderer/components/PageShell.vue'
+import SchoolPickerDialog from '@renderer/components/SchoolPickerDialog.vue'
+import { XINFA_OPTIONS } from '@renderer/utils/xinfa-icons'
+import { uiSession } from '@renderer/utils/ui-session'
 
 /**
  * 角色页。
  *
  * 只回答一件事：我这些角色，各打了多少场、赚了多少。
- * 心法来自 `characters.school`，E02-S6 之前一律为空，所以必须显示「未识别」而不是留白，
- * 否则用户会以为这一列坏了。
+ * 心法来自 `characters.school`，E02-S6 起在心法列就地可改，改完写回
+ * `characters` 一处，账本与统计跟着变（它们都是 JOIN 这一列）。
+ *
+ * 心法按门派的下拉选项只有 30 条，但一个角色的心法属于"确认一次管很久"的信息，
+ * 所以没确认过的角色会在这里被问一次，而不是每打一场问一次。
  */
 
 const router = useRouter()
 const rows = ref<CharacterRow[]>([])
 const loading = ref(false)
 
+/** 待确认心法的角色；本会话点过「稍后再说」就不再自动弹 */
+const pending = ref<PendingCharacter[]>([])
+const pickerOpen = ref(false)
+const savingId = ref<number | null>(null)
+
 const totals = computed(() => {
   const raidCount = rows.value.reduce((sum, row) => sum + row.raidCount, 0)
   const net = rows.value.reduce((sum, row) => sum + row.netTotal, 0)
   return { characters: rows.value.length, raidCount, net }
+})
+
+/** 按门派分组给下拉用：30 条平铺太长 */
+const schoolGroups = computed(() => {
+  const map = new Map<string, string[]>()
+  for (const item of XINFA_OPTIONS) {
+    const list = map.get(item.school) ?? []
+    list.push(item.name)
+    map.set(item.school, list)
+  }
+  return [...map.entries()].map(([school, names]) => ({ school, names }))
 })
 
 function money(value: number): string {
@@ -44,6 +66,52 @@ async function load(): Promise<void> {
   }
 }
 
+/** 拉一次待确认心法的角色；有就弹，本会话跳过过就不再弹 */
+async function loadPending(): Promise<void> {
+  if (uiSession.skipSchoolPrompt) return
+  try {
+    pending.value = await window.electronAPI.character.listPendingSchool()
+  } catch (error) {
+    console.error('[characters] 读待确认心法失败', error)
+    return
+  }
+  if (pending.value.length > 0) pickerOpen.value = true
+}
+
+/** 在表格里直接改心法：改完即确认，不再追问 */
+async function changeSchool(row: CharacterRow, school: string): Promise<void> {
+  if (!school || savingId.value !== null) return
+  savingId.value = row.id
+  try {
+    const result = await window.electronAPI.character.setSchool(row.id, school)
+    if (!result.ok) {
+      ElMessage.error(
+        result.reason === 'unknown-school' ? '这个心法不在表内，请重新选' : '角色不存在，可能已被删除'
+      )
+      return
+    }
+    await load()
+    pending.value = pending.value.filter((item) => item.id !== row.id)
+    ElMessage.success(`${row.name} 的心法记为${school}`)
+  } catch (error) {
+    console.error('[characters] 写心法失败', error)
+    ElMessage.error('保存失败，详情见日志')
+  } finally {
+    savingId.value = null
+  }
+}
+
+/** 弹框里存好一个角色，把待确认列表同步掉 */
+async function onPickerSaved(characterId: number): Promise<void> {
+  pending.value = pending.value.filter((item) => item.id !== characterId)
+  await load()
+}
+
+/** 点「稍后再说」：本次运行不再自动弹，但「未确认」标记留着 */
+function onPickerDismiss(): void {
+  uiSession.skipSchoolPrompt = true
+}
+
 /** 点一行去账本，并把筛选条件带过去 */
 function openLedger(row: CharacterRow): void {
   router.push({ name: 'ledger', query: { character: row.name } })
@@ -53,6 +121,7 @@ let unsubscribe: (() => void) | null = null
 
 onMounted(() => {
   void load()
+  void loadPending()
   unsubscribe = window.electronAPI.ledger.onChanged(() => void load())
 })
 
@@ -93,14 +162,27 @@ onUnmounted(() => {
       <el-table-column label="角色" min-width="150">
         <template #default="{ row }">
           <span class="name">{{ row.name }}</span>
-          <el-tag v-if="!row.schoolConfirmed" size="small" type="info" effect="plain" class="tag">
-            心法未确认
-          </el-tag>
         </template>
       </el-table-column>
       <el-table-column prop="server" label="区服" width="120" />
-      <el-table-column label="心法" width="120">
-        <template #default="{ row }">{{ row.school || '未识别' }}</template>
+      <el-table-column label="心法" width="160">
+        <template #default="{ row }">
+          <el-select
+            :model-value="row.school || ''"
+            placeholder="未识别"
+            size="small"
+            class="school-select"
+            :loading="savingId === row.id"
+            filterable
+            data-testid="school-select"
+            @click.stop
+            @change="(value: string) => changeSchool(row, value)"
+          >
+            <el-option-group v-for="group in schoolGroups" :key="group.school" :label="group.school">
+              <el-option v-for="name in group.names" :key="name" :label="name" :value="name" />
+            </el-option-group>
+          </el-select>
+        </template>
       </el-table-column>
       <el-table-column prop="raidCount" label="场次" width="80" align="right" />
       <el-table-column label="收入" width="110" align="right">
@@ -128,6 +210,13 @@ onUnmounted(() => {
         />
       </template>
     </el-table>
+
+    <SchoolPickerDialog
+      v-model="pickerOpen"
+      :characters="pending"
+      @saved="onPickerSaved"
+      @dismiss="onPickerDismiss"
+    />
   </PageShell>
 </template>
 
@@ -173,8 +262,23 @@ onUnmounted(() => {
   font-weight: 500;
 }
 
-.tag {
-  margin-left: 8px;
+/* 心法下拉常驻在列里，但不该看起来像"输入框"：去掉边框，悬停才显形。
+   宽度给满整列，箭头才会落在列右缘——否则箭头孤立在文字外面一段距离，
+   看起来像坏掉的图标而不是可点区域。 */
+.school-select {
+  width: 100%;
+}
+
+.school-select :deep(.el-select__wrapper) {
+  box-shadow: none;
+  background: transparent;
+  padding-left: 0;
+}
+
+.school-select :deep(.el-select__wrapper:hover),
+.school-select :deep(.el-select__wrapper.is-focused) {
+  box-shadow: 0 0 0 1px var(--el-border-color) inset;
+  padding-left: 8px;
 }
 
 .last-time {

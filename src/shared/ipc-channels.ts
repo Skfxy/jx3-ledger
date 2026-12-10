@@ -57,6 +57,10 @@ export const IPC = {
 
   /** 角色：档案 + 各自的场次与收支 */
   CHARACTER_LIST: 'character:list',
+  /** 角色：心法还没确认过的（E02-S6） */
+  CHARACTER_SCHOOL_PENDING: 'character:school-pending',
+  /** 角色：写心法并置「已确认」（E02-S6） */
+  CHARACTER_SCHOOL_SET: 'character:school-set',
   /** 统计：总览 + 按副本 / 按角色 / 按月 */
   STATS_OVERVIEW: 'stats:overview',
 

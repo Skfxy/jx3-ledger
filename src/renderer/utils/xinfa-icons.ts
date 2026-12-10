@@ -1,3 +1,4 @@
+import { XINFA_LIST, type XinfaMeta } from '@shared/xinfa'
 import { schoolStyle } from './school-style'
 
 /**
@@ -10,45 +11,10 @@ import { schoolStyle } from './school-style'
  * 没收录的心法（新门派上线后可能新增）自动退回"门派首字 + 门派色"，不会因为缺图空一块。
  */
 
-interface XinfaMeta {
-  /** 心法 ID = 图标文件名 */
-  id: string
-  /** 所属门派 */
-  school: string
-}
-
-const XINFA: Record<string, XinfaMeta> = {
-  洗髓经: { id: '10002', school: '少林' },
-  易筋经: { id: '10003', school: '少林' },
-  紫霞功: { id: '10014', school: '纯阳' },
-  太虚剑意: { id: '10015', school: '纯阳' },
-  花间游: { id: '10021', school: '万花' },
-  离经易道: { id: '10028', school: '万花' },
-  傲血战意: { id: '10026', school: '天策' },
-  铁牢律: { id: '10062', school: '天策' },
-  云裳心经: { id: '10080', school: '七秀' },
-  冰心诀: { id: '10081', school: '七秀' },
-  问水诀: { id: '10144', school: '藏剑' },
-  山居剑意: { id: '10145', school: '藏剑' },
-  毒经: { id: '10175', school: '五毒' },
-  补天诀: { id: '10176', school: '五毒' },
-  惊羽诀: { id: '10224', school: '唐门' },
-  天罗诡道: { id: '10225', school: '唐门' },
-  焚影圣诀: { id: '10242', school: '明教' },
-  明尊琉璃体: { id: '10243', school: '明教' },
-  笑尘诀: { id: '10268', school: '丐帮' },
-  铁骨衣: { id: '10389', school: '苍云' },
-  分山劲: { id: '10390', school: '苍云' },
-  莫问: { id: '10447', school: '长歌' },
-  相知: { id: '10448', school: '长歌' },
-  北傲诀: { id: '10464', school: '霸刀' },
-  凌海诀: { id: '10533', school: '蓬莱' },
-  隐龙诀: { id: '10585', school: '凌雪阁' },
-  太玄经: { id: '10615', school: '衍天宗' },
-  灵素: { id: '10626', school: '药宗' },
-  无方: { id: '10627', school: '药宗' },
-  孤锋诀: { id: '10698', school: '刀宗' }
-}
+/** 心法表本身在 shared：主进程要拿同一份当写入白名单，不能两边各抄一遍 */
+const XINFA: Record<string, XinfaMeta> = Object.fromEntries(
+  XINFA_LIST.map((item) => [item.name, item])
+)
 
 /** 构建期把所有图标打成资源，键是文件名（心法 ID） */
 const FILES = import.meta.glob<string>('../assets/xinfa/*.png', {
@@ -90,9 +56,9 @@ export function schoolOfXinfa(xinfa?: string): string {
 }
 
 /**
- * 心法全表，按门派分组给下拉用（人工记账选心法）。
- * 顺序跟本地图标表一致，不额外排序——同门派的几条天然挨在一起。
+ * 心法全表，按门派分组给下拉用（人工记账、角色页改心法）。
+ * 顺序跟 shared 表一致，不额外排序——同门派的几条天然挨在一起。
  */
-export const XINFA_OPTIONS: Array<{ name: string; school: string }> = Object.entries(XINFA).map(
-  ([name, meta]) => ({ name, school: meta.school })
+export const XINFA_OPTIONS: Array<{ name: string; school: string }> = XINFA_LIST.map(
+  ({ name, school }) => ({ name, school })
 )

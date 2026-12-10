@@ -3,6 +3,7 @@ import { IPC } from '@shared/ipc-channels'
 import type {
   AppInfo,
   CharacterRow,
+  CharacterSchoolResult,
   ConfigSummary,
   EnvReportResult,
   EditLogEntry,
@@ -15,6 +16,7 @@ import type {
   LedgerSummary,
   ManualRaidInput,
   ManualRaidResult,
+  PendingCharacter,
   RaidDetailRow,
   RaidExpenses,
   RaidFilter,
@@ -102,7 +104,13 @@ const api = {
   },
   character: {
     /** 角色档案 + 各自的场次与收支 */
-    list: (): Promise<CharacterRow[]> => ipcRenderer.invoke(IPC.CHARACTER_LIST)
+    list: (): Promise<CharacterRow[]> => ipcRenderer.invoke(IPC.CHARACTER_LIST),
+    /** 心法还没确认过的角色（角色页弹选择用） */
+    listPendingSchool: (): Promise<PendingCharacter[]> =>
+      ipcRenderer.invoke(IPC.CHARACTER_SCHOOL_PENDING),
+    /** 写心法并置为已确认；失败原因原样返回 */
+    setSchool: (characterId: number, school: string): Promise<CharacterSchoolResult> =>
+      ipcRenderer.invoke(IPC.CHARACTER_SCHOOL_SET, { characterId, school })
   },
   stats: {
     /** 统计总览 + 按副本 / 按角色 / 按月 */

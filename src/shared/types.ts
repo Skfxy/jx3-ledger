@@ -470,6 +470,19 @@ export interface CharacterRow {
   lastDungeon: string
 }
 
+/** 心法还没确认过的角色（角色页弹选择用） */
+export interface PendingCharacter {
+  id: number
+  name: string
+  server: string
+}
+
+/** 写心法的结果；失败时 `reason` 直接给界面显示 */
+export interface CharacterSchoolResult {
+  ok: boolean
+  reason?: 'not-found' | 'unknown-school'
+}
+
 /** 统计里的一个分组（按副本 / 按角色 / 按月） */
 export interface StatBucket {
   /** 分组名：副本名 / 角色名 / `2026-12` */
