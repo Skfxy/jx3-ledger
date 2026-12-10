@@ -265,8 +265,21 @@ function sourceText(row: LedgerRowData): string {
   return row.source === 'auto' ? '自动记账' : '手动记账'
 }
 
-function sourceIcon(row: LedgerRowData): string {
-  return row.source === 'auto' ? 'MagicStick' : 'EditPen'
+/** 门派色只做很淡的底和胶囊字色：色值统一用 CSS 混色压深，浅色门派也读得清 */
+function scaleLine(row: LedgerRowData): string {
+  return row.difficulty ? `${row.difficulty} · ${scaleText(row)}` : scaleText(row)
+}
+
+/** 副本名里已经写了「25人英雄」，再补一行同样的规格只是重复，白占一行高度 */
+function showScaleLine(row: LedgerRowData): boolean {
+  // 「其他」要说明不计入统计，这条不能省
+  if (row.scale === 'other') return true
+  // 未知就没什么可说的，写个「未知」只是噪音
+  if (row.scale === 'unknown') return false
+  const name = row.dungeon
+  const countShown = name.includes(row.scale)
+  const diffShown = !row.difficulty || name.includes(row.difficulty)
+  return !(countShown && diffShown)
 }
 
 function rowClass(payload: { row: LedgerRowData }): string {
@@ -625,7 +638,6 @@ function goSetup(): void {
         v-loading="loading"
         :data="rows"
         row-key="id"
-        stripe
         size="small"
         class="table"
         :row-class-name="rowClass"
@@ -659,10 +671,9 @@ function goSetup(): void {
           </template>
         </el-table-column>
 
-        <el-table-column label="角色分类" width="84">
+        <el-table-column label="角色分类" width="92">
           <template #default="{ row }">
-            <span class="school">
-              <i class="school-dot" :style="{ backgroundColor: visualOf(row).color }" />
+            <span class="school-pill" :style="{ '--school': visualOf(row).color }">
               {{ schoolOf(row) }}
             </span>
           </template>
@@ -688,9 +699,11 @@ function goSetup(): void {
               </span>
               <div class="character-text">
                 <span class="character-name">{{ row.character }}</span>
-                <span class="character-sub">{{ row.server }} · {{ row.xinfa || '心法待识别' }}</span>
+                <span class="character-sub">
+                  {{ row.server }} ·
+                  <span class="mono">{{ dayjs(row.startedAt).format('MM-DD HH:mm') }}</span>
+                </span>
               </div>
-              <span class="date mono">{{ dayjs(row.startedAt).format('MM-DD HH:mm') }}</span>
             </div>
           </template>
         </el-table-column>
@@ -699,12 +712,13 @@ function goSetup(): void {
           <template #default="{ row }">
             <div class="dungeon">
               <span class="dungeon-name" :title="row.dungeon">{{ row.dungeon }}</span>
-              <el-tag v-if="row.difficulty" size="small" effect="plain" class="difficulty">
-                {{ row.difficulty }}
-              </el-tag>
             </div>
-            <span class="dungeon-sub" :class="{ 'is-other': isOtherScale(row) }">
-              {{ scaleText(row) }}
+            <span
+              v-if="showScaleLine(row)"
+              class="dungeon-sub"
+              :class="{ 'is-other': isOtherScale(row) }"
+            >
+              {{ scaleLine(row) }}
             </span>
           </template>
         </el-table-column>
@@ -724,7 +738,9 @@ function goSetup(): void {
               />
             </div>
             <div v-else class="cell-money">
-              <span class="mono">{{ gold(row.income) }}</span>
+              <span class="mono" :class="row.income > 0 ? 'money-in' : 'dim'">
+                {{ gold(row.income) }}
+              </span>
               <el-icon
                 v-if="canAdjust(row)"
                 class="pencil"
@@ -764,7 +780,7 @@ function goSetup(): void {
                 placement="top"
               >
                 <span
-                  class="mono expense-link"
+                  class="mono money-out expense-link"
                   data-testid="expense-toggle"
                   @click="toggleExpense(row)"
                 >
@@ -786,21 +802,16 @@ function goSetup(): void {
 
         <el-table-column prop="net" label="净额" width="100" align="right" sortable="custom">
           <template #default="{ row }">
-            <span class="mono net" :class="row.net > 0 ? 'income' : row.net < 0 ? 'expense' : 'dim'">
+            <span class="mono net" :class="{ positive: row.net > 0, negative: row.net < 0 }">
               {{ signed(row.net) }}
             </span>
           </template>
         </el-table-column>
 
-        <el-table-column label="账本状态" width="96" align="center">
+        <el-table-column label="账本状态" width="100" align="center">
           <template #default="{ row }">
             <div class="source">
-              <span class="source-main">
-                <el-icon class="source-icon" :class="row.source">
-                  <component :is="sourceIcon(row)" />
-                </el-icon>
-                {{ sourceText(row) }}
-              </span>
+              <span class="source-pill" :class="row.source">{{ sourceText(row) }}</span>
               <span v-if="row.status === 'excluded'" class="excluded-tag">已排除</span>
             </div>
           </template>
@@ -1069,9 +1080,25 @@ function goSetup(): void {
   transition: background-color 120ms ease;
 }
 
+/* 表头退成说明文字：不给底色、不加粗，视线第一眼落在数字上 */
 .table :deep(th.el-table__cell) {
-  font-weight: 600;
-  background: var(--el-fill-color-lighter);
+  padding: 10px 0;
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0.2px;
+  color: var(--el-text-color-secondary);
+  background: transparent;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
+
+/* 行高是本轮的核心：单元格上下各 14px，行距撑开后标签就可以少一半 */
+.table :deep(td.el-table__cell) {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
+
+.table :deep(.el-table__body tr:hover > td.el-table__cell) {
+  background-color: var(--el-fill-color-light);
 }
 
 .table :deep(.el-table__footer .cell) {
@@ -1083,33 +1110,34 @@ function goSetup(): void {
   font-variant-numeric: tabular-nums;
 }
 
-.school {
+/* 门派做成极淡胶囊，替代原来「色点 + 文字」——参考图第一列就是这个形态。
+   字色把门派色往深色调 30%，否则长歌、药宗这类浅绿浅粉在浅底上读不清。 */
+.school-pill {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  justify-content: center;
+  min-width: 52px;
+  padding: 3px 9px;
+  border-radius: 999px;
   font-size: 12px;
-  color: var(--el-text-color-regular);
-}
-
-.school-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  flex: none;
+  line-height: 1.4;
+  white-space: nowrap;
+  color: color-mix(in srgb, var(--school, #909399) 72%, #1f2430);
+  background: color-mix(in srgb, var(--school, #909399) 11%, #fff);
 }
 
 .character {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
 }
 
 .xinfa-icon {
-  width: 26px;
-  height: 26px;
-  border-radius: 5px;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
   flex: none;
-  /* 原图 48px，缩到 26px 后加一圈内描边，浅色背景下轮廓不糊 */
+  /* 原图 48px，缩到 28px 后加一圈内描边，浅色背景下轮廓不糊 */
   box-shadow: inset 0 0 0 1px var(--el-border-color-lighter);
 }
 
@@ -1117,8 +1145,8 @@ function goSetup(): void {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
   font-size: 11px;
   font-weight: 600;
@@ -1129,29 +1157,24 @@ function goSetup(): void {
 .character-text {
   display: flex;
   flex-direction: column;
-  line-height: 1.25;
+  gap: 2px;
+  line-height: 1.3;
   min-width: 0;
   overflow: hidden;
 }
 
 .character-name {
   font-size: 13px;
+  color: var(--el-text-color-primary);
 }
 
 .character-sub {
   font-size: 11px;
   color: var(--el-text-color-secondary);
-  /* 区服 + 心法偶尔很长，宁可省略也不要折成两行把行高撑歪 */
+  /* 区服 + 心法 + 时间拼一行，宁可省略也不要折成两行把行高撑歪 */
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.date {
-  margin-left: auto;
-  font-size: 11px;
-  color: var(--el-text-color-secondary);
-  flex: none;
 }
 
 .dungeon {
@@ -1161,20 +1184,19 @@ function goSetup(): void {
   min-width: 0;
 }
 
-/* 副本名不折行：折了会把下面的规格标签顶到第三行，整列行高全歪 */
+/* 副本名不折行：折了会把下面的规格文字顶到第三行，整列行高全歪 */
 .dungeon-name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.difficulty {
-  flex: none;
-  transform: scale(0.9);
+  font-size: 13px;
+  color: var(--el-text-color-primary);
 }
 
 .dungeon-sub {
+  display: block;
+  margin-top: 2px;
   font-size: 11px;
   color: var(--el-text-color-secondary);
 }
@@ -1190,20 +1212,45 @@ function goSetup(): void {
 }
 
 .expense-link {
-  color: var(--el-color-danger);
+  color: inherit;
   cursor: pointer;
-  border-bottom: 1px dashed currentColor;
+  border-bottom: 1px dashed transparent;
   line-height: 1.4;
+  transition: border-color 120ms ease;
 }
 
+@media (hover: hover) and (pointer: fine) {
+  .expense-link:hover {
+    border-bottom-color: var(--el-border-color);
+  }
+}
+
+/* 金额是这张表的主角：字号和字重都往上抬，行距换来的空间花在这里 */
 .cell-money {
   position: relative;
   display: flex;
   align-items: center;
   justify-content: flex-end;
   width: 100%;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.2px;
   /* 给绝对定位的铅笔让开位置，否则悬停时会盖住最后一位数字 */
   padding-right: 16px;
+}
+
+.cell-money .money-in {
+  color: var(--el-color-success);
+}
+
+.cell-money .money-out {
+  color: var(--el-text-color-primary);
+}
+
+/* 0 元不该和真金白银一样重：压成常规字重和灰字，扫列表时自动跳过 */
+.cell-money .dim {
+  font-weight: 500;
+  color: var(--el-text-color-placeholder);
 }
 
 /* 铅笔常驻但压得很淡：全透明会让用户永远发现不了这里能改。
@@ -1217,14 +1264,16 @@ function goSetup(): void {
   font-size: 12px;
   color: var(--el-text-color-placeholder);
   cursor: pointer;
-  opacity: 0.45;
+  opacity: 0.4;
   transition:
     opacity 120ms ease,
     color 120ms ease;
 }
 
-.table :deep(.el-table__row:hover) .pencil {
-  opacity: 1;
+@media (hover: hover) and (pointer: fine) {
+  .table :deep(.el-table__row:hover) .pencil {
+    opacity: 1;
+  }
 }
 
 .pencil:hover {
@@ -1290,28 +1339,29 @@ function goSetup(): void {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
   line-height: 1.2;
 }
 
-.source-main {
+/* 状态用胶囊表达，替代「图标 + 文字」：一眼分得出自动/手动，占位还更小 */
+.source-pill {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
   font-size: 12px;
-  color: var(--el-text-color-regular);
+  line-height: 1.4;
+  white-space: nowrap;
 }
 
-.source-icon {
-  font-size: 14px;
+.source-pill.auto {
+  color: var(--el-color-success);
+  background: var(--el-color-success-light-9);
 }
 
-.source-icon.auto {
-  color: var(--el-color-primary);
-}
-
-.source-icon.manual {
+.source-pill.manual {
   color: var(--el-color-warning);
+  background: var(--el-color-warning-light-9);
 }
 
 .excluded-tag {
@@ -1325,8 +1375,18 @@ function goSetup(): void {
   opacity: 0.55;
 }
 
+/* 净额是收入减支出的结果，不该和收入抢绿色：正向用常规字色、字号略小，只有亏了才报警 */
 .net {
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.net.positive {
+  color: var(--el-text-color-regular);
+}
+
+.net.negative {
+  color: var(--el-color-danger);
 }
 
 .pager {
