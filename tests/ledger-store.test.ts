@@ -423,6 +423,40 @@ describe('ensureRaidFromFile · 加密归档只建场次', () => {
     expect(countRaids(db.db)).toBe(1)
   })
 
+  it('同一场里离开又进来的第二个文件并进已有场次，不新增行', () => {
+    const db = makeDb()
+    const first = ensureRaidFromFile(db.db, meta({ contentHash: 'seg-1' }), {
+      dungeonName: '25人普通洛阳之战',
+      startedAt: '2026-12-09T21:47:14+08:00'
+    })
+    const second = ensureRaidFromFile(
+      db.db,
+      meta({
+        contentHash: 'seg-2',
+        sourcePath: 'G:\\x\\2026-12-09-21-54-22_25人普通洛阳之战.gkp.jx3dat'
+      }),
+      { dungeonName: '25人普通洛阳之战', startedAt: '2026-12-09T21:54:22+08:00' }
+    )
+    expect(second.status).toBe('duplicate')
+    if (second.status !== 'duplicate' || first.status !== 'success') return
+    expect(second.reason).toBe('merged')
+    expect(second.raidId).toBe(first.raidId)
+    expect(countRaids(db.db)).toBe(1)
+  })
+
+  it('同名但难度不同、隔了近一小时，不合并', () => {
+    const db = makeDb()
+    ensureRaidFromFile(db.db, meta({ contentHash: 'd-1' }), {
+      dungeonName: '25人英雄洛阳之战',
+      startedAt: '2026-12-09T20:28:17+08:00'
+    })
+    ensureRaidFromFile(db.db, meta({ contentHash: 'd-2' }), {
+      dungeonName: '25人普通洛阳之战',
+      startedAt: '2026-12-09T21:47:14+08:00'
+    })
+    expect(countRaids(db.db)).toBe(2)
+  })
+
   it('5 人本照样建，但不计入统计，两条备注都在', () => {
     const db = makeDb()
     ensureRaidFromFile(db.db, meta({ contentHash: 'enc-3' }), { dungeonName: '无量宫' })

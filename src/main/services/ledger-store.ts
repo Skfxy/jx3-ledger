@@ -35,7 +35,11 @@ export interface ImportMeta {
 
 export type ImportOutcome =
   | { status: 'success'; raidId: number }
-  | { status: 'duplicate'; raidId: number | null; reason: 'content-hash' | 'signature' }
+  | {
+      status: 'duplicate'
+      raidId: number | null
+      reason: 'content-hash' | 'signature' | 'merged'
+    }
   | { status: 'failed'; error: string }
 
 /** 文件身份：路径 + 内容，用来判断「这份文件处理过没有」 */
@@ -104,6 +108,55 @@ export function importArchive(db: Db, archive: ParsedArchive, meta: ImportMeta):
   }
 }
 
+/**
+ * 同一场副本里「离开又进来」会再落一个归档文件，两段接续通常只差几分钟。
+ * 这个窗口内、同角色、同副本同难度的并进已有那一场，不再单独记一笔。
+ * 阈值取得小是有意的：连刷两场同名副本一般也要二三十分钟，30 分钟足够分开。
+ */
+const MERGE_WINDOW_MS = 30 * 60 * 1000
+
+/** 去掉 `25人普通` / `10人英雄` 这类前缀，只留副本本名 */
+function dungeonBase(name: string): string {
+  const base = name.replace(/^\d{1,3}\s*人\s*(?:普通|英雄|挑战)?\s*/, '').trim()
+  return base || name
+}
+
+/** 同副本同难度；难度缺一边（`洛阳之战` 对 `25人普通洛阳之战`）按同一场算 */
+function sameDungeon(a: string, b: string): boolean {
+  if (dungeonBase(a) !== dungeonBase(b)) return false
+  const diffA = inferDifficulty(a)
+  const diffB = inferDifficulty(b)
+  return diffA === diffB || diffA === null || diffB === null
+}
+
+/** 找可以并入的上一段；找不到返回 null */
+function findMergeCandidate(
+  db: Db,
+  characterId: number,
+  dungeonName: string,
+  startedAt: string | undefined
+): number | null {
+  if (!startedAt) return null
+  const started = Date.parse(startedAt)
+  if (!Number.isFinite(started)) return null
+
+  const rows = db
+    .prepare(
+      `SELECT id, dungeon_name, started_at FROM raids
+       WHERE character_id = ? AND totals_locked = 0
+       ORDER BY started_at DESC LIMIT 30`
+    )
+    .all(characterId) as { id: number; dungeon_name: string; started_at: string }[]
+
+  for (const row of rows) {
+    const time = Date.parse(row.started_at)
+    if (!Number.isFinite(time)) continue
+    if (Math.abs(time - started) > MERGE_WINDOW_MS) continue
+    if (sameDungeon(row.dungeon_name, dungeonName)) return row.id
+  }
+  return null
+}
+
 /** 只建了场次、还没有明细时的备注 */
 export const META_ONLY_NOTE = '明细待补：归档是加密格式，收支将按聊天记录补齐'
 
@@ -135,7 +188,7 @@ export function ensureRaidFromFile(
   }
 
   try {
-    const run = db.transaction((): number => {
+    const run = db.transaction((): { raidId: number; merged: boolean } => {
       const name = characterNameOf(meta.characterLabel) || '未知角色'
       const characterId = upsertCharacterRow(
         db,
@@ -143,20 +196,33 @@ export function ensureRaidFromFile(
         serverFromLabel(meta.characterLabel),
         meta.characterLabel
       )
+      const dungeonName = seed.dungeonName || '未知副本'
+
+      const candidate = findMergeCandidate(db, characterId, dungeonName, seed.startedAt)
+      if (candidate !== null) {
+        writeImportLog(db, meta, signature, 'success', `并入已有场次 #${candidate}（同场分片）`)
+        return { raidId: candidate, merged: true }
+      }
+
       const raidId = insertRaidRow(db, {
         characterId,
-        dungeonName: seed.dungeonName || '未知副本',
+        dungeonName,
         startedAt: seed.startedAt ?? nowIso(),
-        difficulty: inferDifficulty(seed.dungeonName),
+        difficulty: inferDifficulty(dungeonName),
         playerCount: 0,
         sourcePath: meta.sourcePath,
         contentHash: meta.contentHash,
         note: META_ONLY_NOTE
       })
       writeImportLog(db, meta, signature, 'success', '仅建立场次（归档加密，明细待补）')
-      return raidId
+      return { raidId, merged: false }
     })
-    return { status: 'success', raidId: run() }
+
+    const result = run()
+    if (result.merged) {
+      return { status: 'duplicate', raidId: result.raidId, reason: 'merged' }
+    }
+    return { status: 'success', raidId: result.raidId }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     try {
