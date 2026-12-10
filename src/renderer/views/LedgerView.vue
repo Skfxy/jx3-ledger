@@ -671,15 +671,7 @@ function goSetup(): void {
           </template>
         </el-table-column>
 
-        <el-table-column label="角色分类" width="92">
-          <template #default="{ row }">
-            <span class="school-pill" :style="{ '--school': visualOf(row).color }">
-              {{ schoolOf(row) }}
-            </span>
-          </template>
-        </el-table-column>
-
-        <el-table-column prop="character" label="角色与日期" min-width="204" sortable="custom">
+        <el-table-column prop="character" label="角色与日期" min-width="216" sortable="custom">
           <template #default="{ row }">
             <div class="character">
               <img
@@ -1110,22 +1102,8 @@ function goSetup(): void {
   font-variant-numeric: tabular-nums;
 }
 
-/* 门派做成极淡胶囊，替代原来「色点 + 文字」——参考图第一列就是这个形态。
-   字色把门派色往深色调 30%，否则长歌、药宗这类浅绿浅粉在浅底上读不清。 */
-.school-pill {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 52px;
-  padding: 3px 9px;
-  border-radius: 999px;
-  font-size: 12px;
-  line-height: 1.4;
-  white-space: nowrap;
-  color: color-mix(in srgb, var(--school, #909399) 72%, #1f2430);
-  background: color-mix(in srgb, var(--school, #909399) 11%, #fff);
-}
-
+/* 门派文字列已删：心法图标本身就是门派标识，再写一遍门派名是重复信息。
+   图标现在承担「第一眼的门派识别」，从 26px 提到 30px。 */
 .character {
   display: flex;
   align-items: center;
@@ -1133,11 +1111,11 @@ function goSetup(): void {
 }
 
 .xinfa-icon {
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   border-radius: 6px;
   flex: none;
-  /* 原图 48px，缩到 28px 后加一圈内描边，浅色背景下轮廓不糊 */
+  /* 原图 48px，缩小后加一圈内描边，浅色背景下轮廓不糊 */
   box-shadow: inset 0 0 0 1px var(--el-border-color-lighter);
 }
 
@@ -1145,10 +1123,10 @@ function goSetup(): void {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   border-radius: 50%;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   color: #fff;
   flex: none;
