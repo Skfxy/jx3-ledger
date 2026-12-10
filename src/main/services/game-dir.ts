@@ -229,13 +229,22 @@ const SAMPLE_LIMIT = 5
  * `一坨稀粑粑@隐归`（角色带改名后缀）。取最后一段，再按 `@` 切：
  * `@` 前是纯数字（账号 UID）就取 `@` 后，否则取 `@` 前。
  */
+/** 客户端标识，出现在 `@` 后面；它不是角色名 */
+const CLIENT_TAGS = new Set(['zhcn_hd', 'zhcn_bd', 'zhcn', 'intl', 'origin'])
+
 export function characterNameOf(label: string): string {
   const last = label.split('/').filter(Boolean).pop() ?? ''
   const at = last.lastIndexOf('@')
   if (at <= 0) return last
   const head = last.slice(0, at)
   const tail = last.slice(at + 1)
-  if (/^\d{5,}$/.test(head)) return tail || head
+  if (/^\d{5,}$/.test(head)) {
+    // 真机 my#data 下就是 `198158383609986661@zhcn_hd`，没有角色名那一层。
+    // 直接取 tail 会让二十几个角色全叫 zhcn_hd、账目互相污染；
+    // 退一步用 ID 尾号当名字——不完美，但至少彼此分得开。
+    if (!tail || CLIENT_TAGS.has(tail.toLowerCase())) return `角色 ${head.slice(-6)}`
+    return tail
+  }
   return head
 }
 

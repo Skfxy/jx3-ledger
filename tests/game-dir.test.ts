@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { inspectGameDir, isGameDirAlive, locateMyData } from '@main/services/game-dir'
+import { characterNameOf, inspectGameDir, isGameDirAlive, locateMyData } from '@main/services/game-dir'
 
 const tempDirs: string[] = []
 
@@ -211,5 +211,23 @@ describe('五项校验', () => {
     expect(result.canSave).toBe(true)
     expect(result.message).toContain('1 个角色数据目录')
     expect(result.checks.find((check) => check.id === 'character-data')?.passed).toBe(true)
+  })
+})
+
+describe('characterNameOf', () => {
+  it('账号层下面是角色名时用角色名', () => {
+    expect(characterNameOf('198158383609986661@zhcn_hd/素霏')).toBe('素霏')
+  })
+
+  it('只有角色 ID 时不能把客户端标识当角色名', () => {
+    // 真机形态：26 个目录全叫 zhcn_hd 会让所有角色的账混成一个人
+    expect(characterNameOf('198158383609986661@zhcn_hd')).toBe('角色 986661')
+    expect(characterNameOf('432345564259376294@zhcn_bd')).toBe('角色 376294')
+  })
+
+  it('同一账号下的两个角色目录彼此可区分', () => {
+    const a = characterNameOf('198158383609986661@zhcn_hd')
+    const b = characterNameOf('972777519516867910@zhcn_hd')
+    expect(a).not.toBe(b)
   })
 })
