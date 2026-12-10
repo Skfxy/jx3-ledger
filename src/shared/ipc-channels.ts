@@ -53,6 +53,11 @@ export const IPC = {
   /** 账本：最近的操作记录 */
   LEDGER_RECENT_EDITS: 'ledger:recent-edits',
 
+  /** 角色：档案 + 各自的场次与收支 */
+  CHARACTER_LIST: 'character:list',
+  /** 统计：总览 + 按副本 / 按角色 / 按月 */
+  STATS_OVERVIEW: 'stats:overview',
+
   /** 日志：渲染层上报错误到主进程落盘 */
   LOG_REPORT: 'log:report',
   /** 日志：取日志目录与最近文件 */

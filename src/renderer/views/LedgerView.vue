@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import dayjs from 'dayjs'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { TableInstance } from 'element-plus'
@@ -23,6 +23,7 @@ import { schoolOfXinfa, xinfaVisual } from '@renderer/utils/xinfa-icons'
 
 const appStore = useAppStore()
 const router = useRouter()
+const route = useRoute()
 
 /**
  * 账本页（E02-S2）。
@@ -62,6 +63,19 @@ const sort = reactive<{ by: RaidSortField; order: 'asc' | 'desc' }>({
 })
 const page = ref(1)
 const pageSize = ref(50)
+
+/**
+ * 从角色页跳过来时带着 `?character=xxx`，落地就把筛选项填上。
+ * URL 是外部输入：只认字符串，数组 / 空值一律忽略，绝不原样塞进查询条件。
+ */
+function applyRouteCharacter(): void {
+  const value = route.query.character
+  const name = typeof value === 'string' ? value.trim() : ''
+  if (!name || name === filter.character) return
+  filter.character = name
+  page.value = 1
+  if (!showMock.value) void load()
+}
 
 const selection = ref<LedgerRowData[]>([])
 const canEdit = computed(() => !showMock.value)
@@ -202,11 +216,17 @@ function onSortChange(payload: {
 }
 
 onMounted(() => {
+  applyRouteCharacter()
   void load()
   unsubscribe = window.electronAPI.ledger.onChanged(() => {
     if (!showMock.value) void load()
   })
 })
+
+watch(
+  () => route.query.character,
+  () => applyRouteCharacter()
+)
 
 onUnmounted(() => {
   unsubscribe?.()

@@ -1,6 +1,7 @@
 import { ipcMain } from 'electron'
 import { IPC } from '@shared/ipc-channels'
 import type {
+  CharacterRow,
   EditLogEntry,
   EditResult,
   LedgerRowData,
@@ -8,11 +9,17 @@ import type {
   RaidDetailRow,
   RaidExpenses,
   RaidFilter,
-  RaidPage
+  RaidPage,
+  StatisticsData
 } from '@shared/types'
 import { getDatabaseHandle } from '@main/database/runtime'
 import { getLedgerSummary, listRaids } from '@main/services/ledger-store'
-import { listRaidExpenses, queryRaids } from '@main/services/ledger-query'
+import {
+  listRaidExpenses,
+  queryCharacters,
+  queryRaids,
+  queryStatistics
+} from '@main/services/ledger-query'
 import {
   adjustRaidTotals,
   listRaidDetails,
@@ -39,6 +46,42 @@ export function registerLedgerIpc(): void {
     } catch (error) {
       console.error('[ledger] 读取列表失败:', error)
       return []
+    }
+  })
+
+  ipcMain.handle(IPC.CHARACTER_LIST, (): CharacterRow[] => {
+    const db = getDatabaseHandle()?.db
+    if (!db) return []
+    try {
+      return queryCharacters(db)
+    } catch (error) {
+      console.error('[character] 读取角色失败:', error)
+      return []
+    }
+  })
+
+  ipcMain.handle(IPC.STATS_OVERVIEW, (): StatisticsData => {
+    const empty: StatisticsData = {
+      overview: {
+        raidCount: 0,
+        incomeTotal: 0,
+        expenseTotal: 0,
+        netTotal: 0,
+        avgNet: 0,
+        firstAt: null,
+        lastAt: null
+      },
+      byDungeon: [],
+      byCharacter: [],
+      byMonth: []
+    }
+    const db = getDatabaseHandle()?.db
+    if (!db) return empty
+    try {
+      return queryStatistics(db)
+    } catch (error) {
+      console.error('[stats] 读取统计失败:', error)
+      return empty
     }
   })
 

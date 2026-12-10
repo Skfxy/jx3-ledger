@@ -1,11 +1,14 @@
 import type Database from 'better-sqlite3'
 import type {
+  CharacterRow,
   LedgerRowData,
   RaidAggregates,
   RaidExpenses,
   RaidFilter,
   RaidPage,
-  RaidSortField
+  RaidSortField,
+  StatBucket,
+  StatisticsData
 } from '@shared/types'
 import { parseDungeonScale } from '@shared/dungeon-scale'
 
@@ -241,4 +244,119 @@ export function listRaidExpenses(db: Db, raidId: number): RaidExpenses {
   }
 
   return { items, total: raid.total }
+}
+
+// ---------------------------------------------------------------- 角色页 / 统计页
+
+/**
+ * 两边共用的口径：只算「计入统计且没被排除」的场次。
+ * 5 人本、手动改过 include_in_stats 的、标成 excluded 的，都不进统计，
+ * 否则角色页的合计会和账本页的合计对不上。
+ */
+const COUNTED_RAID_SQL = "r.include_in_stats = 1 AND r.status != 'excluded'"
+
+/** 角色档案 + 各自在账本里的成绩；一场都没有的角色也要出现 */
+export function queryCharacters(db: Db): CharacterRow[] {
+  const rows = db
+    .prepare(
+      `SELECT c.id AS id,
+              c.name AS name,
+              c.server AS server,
+              COALESCE(c.school, '') AS school,
+              c.school_confirmed AS schoolConfirmed,
+              COALESCE(c.role_dir, '') AS roleDir,
+              COUNT(r.id) AS raidCount,
+              COALESCE(SUM(r.income_total), 0) AS incomeTotal,
+              COALESCE(SUM(r.expense_total), 0) AS expenseTotal,
+              COALESCE(SUM(r.net_total), 0) AS netTotal,
+              MAX(r.started_at) AS lastRaidAt
+       FROM characters c
+       LEFT JOIN raids r ON r.character_id = c.id AND ${COUNTED_RAID_SQL}
+       GROUP BY c.id
+       ORDER BY netTotal DESC, c.name ASC`
+    )
+    .all() as Array<Omit<CharacterRow, 'lastDungeon' | 'schoolConfirmed'> & { schoolConfirmed: number }>
+
+  // 最近一场打的什么本：窗口函数取每个角色最新的一行
+  const latest = db
+    .prepare(
+      `WITH ranked AS (
+         SELECT character_id,
+                dungeon_name,
+                ROW_NUMBER() OVER (PARTITION BY character_id ORDER BY started_at DESC, id DESC) AS rn
+         FROM raids r
+         WHERE ${COUNTED_RAID_SQL}
+       )
+       SELECT character_id AS characterId, dungeon_name AS dungeonName FROM ranked WHERE rn = 1`
+    )
+    .all() as Array<{ characterId: number; dungeonName: string }>
+
+  const dungeonOf = new Map<number, string>()
+  for (const item of latest) dungeonOf.set(item.characterId, item.dungeonName)
+
+  return rows.map((row) => ({
+    ...row,
+    schoolConfirmed: row.schoolConfirmed === 1,
+    lastDungeon: dungeonOf.get(row.id) ?? ''
+  }))
+}
+
+/** 统计页：总览 + 按副本 / 按角色 / 按月 */
+export function queryStatistics(db: Db): StatisticsData {
+  const overview = db
+    .prepare(
+      `SELECT COUNT(*) AS raidCount,
+              COALESCE(SUM(r.income_total), 0) AS incomeTotal,
+              COALESCE(SUM(r.expense_total), 0) AS expenseTotal,
+              COALESCE(SUM(r.net_total), 0) AS netTotal,
+              MIN(r.started_at) AS firstAt,
+              MAX(r.started_at) AS lastAt
+       FROM raids r
+       WHERE ${COUNTED_RAID_SQL}`
+    )
+    .get() as Omit<StatisticsData['overview'], 'avgNet'> & { firstAt: string | null }
+
+  const sumSql = `COUNT(*) AS raidCount,
+                  COALESCE(SUM(r.income_total), 0) AS incomeTotal,
+                  COALESCE(SUM(r.expense_total), 0) AS expenseTotal,
+                  COALESCE(SUM(r.net_total), 0) AS netTotal`
+
+  const byDungeon = db
+    .prepare(
+      `SELECT r.dungeon_name AS label, ${sumSql}
+       FROM raids r WHERE ${COUNTED_RAID_SQL}
+       GROUP BY r.dungeon_name
+       ORDER BY netTotal DESC, raidCount DESC`
+    )
+    .all() as StatBucket[]
+
+  const byCharacter = db
+    .prepare(
+      `SELECT c.name AS label, ${sumSql}
+       FROM raids r JOIN characters c ON c.id = r.character_id
+       WHERE ${COUNTED_RAID_SQL}
+       GROUP BY c.name
+       ORDER BY netTotal DESC, raidCount DESC`
+    )
+    .all() as StatBucket[]
+
+  // 月份直接截字符串前 7 位：started_at 里带本地偏移，转 UTC 会把月末几小时挪到上个月
+  const byMonth = db
+    .prepare(
+      `SELECT substr(r.started_at, 1, 7) AS label, ${sumSql}
+       FROM raids r WHERE ${COUNTED_RAID_SQL}
+       GROUP BY label
+       ORDER BY label ASC`
+    )
+    .all() as StatBucket[]
+
+  return {
+    overview: {
+      ...overview,
+      avgNet: overview.raidCount > 0 ? overview.netTotal / overview.raidCount : 0
+    },
+    byDungeon,
+    byCharacter,
+    byMonth
+  }
 }

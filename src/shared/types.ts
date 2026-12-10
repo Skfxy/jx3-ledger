@@ -412,7 +412,8 @@ export interface RaidExpenses {
   total: number
 }
 
-/** 一次改账（合并 / 拆分）的结果：失败时 reason 直接给用户看 */export type EditResult =
+/** 一次改账（合并 / 拆分）的结果：失败时 reason 直接给用户看 */
+export type EditResult =
   | { ok: true; logId: number; raidId: number }
   | { ok: false; reason: string }
 
@@ -425,4 +426,58 @@ export interface EditLogEntry {
   createdAt: string
   /** 已被撤销过就不能再撤（撤销本身也写一条记录） */
   undone: boolean
+}
+
+/** 角色页的一行：档案 + 他在账本里的成绩 */
+export interface CharacterRow {
+  id: number
+  name: string
+  server: string
+  /** 心法；未识别为空串 */
+  school: string
+  /** 心法是否用户确认过 */
+  schoolConfirmed: boolean
+  /** MY#DATA 下的角色目录，用来和文件绑定 */
+  roleDir: string
+  raidCount: number
+  incomeTotal: number
+  expenseTotal: number
+  netTotal: number
+  /** 最近一场的开始时间；一场都没有时为 null */
+  lastRaidAt: string | null
+  /** 最近一场的副本名 */
+  lastDungeon: string
+}
+
+/** 统计里的一个分组（按副本 / 按角色 / 按月） */
+export interface StatBucket {
+  /** 分组名：副本名 / 角色名 / `2026-12` */
+  label: string
+  raidCount: number
+  incomeTotal: number
+  expenseTotal: number
+  netTotal: number
+}
+
+/**
+ * 统计页的数据。
+ *
+ * 口径与账本列表一致：只算 `include_in_stats = 1` 且未被排除的场次。
+ * 5 人本、手动标成「不计入」的场次都不进这里——两处数字对不上时，
+ * 问题一定出在「这一场到底算不算」，而不是统计公式。
+ */
+export interface StatisticsData {
+  overview: {
+    raidCount: number
+    incomeTotal: number
+    expenseTotal: number
+    netTotal: number
+    /** 平均每场净收益；0 场时为 0 */
+    avgNet: number
+    firstAt: string | null
+    lastAt: string | null
+  }
+  byDungeon: StatBucket[]
+  byCharacter: StatBucket[]
+  byMonth: StatBucket[]
 }

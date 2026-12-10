@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import { IPC } from '@shared/ipc-channels'
 import type {
   AppInfo,
+  CharacterRow,
   ConfigSummary,
   EnvReportResult,
   EditLogEntry,
@@ -16,7 +17,8 @@ import type {
   RaidExpenses,
   RaidFilter,
   RaidPage,
-  SaveGameDirResult
+  SaveGameDirResult,
+  StatisticsData
 } from '@shared/types'
 
 /**
@@ -92,6 +94,14 @@ const api = {
     undo: (logId: number): Promise<EditResult> => ipcRenderer.invoke(IPC.LEDGER_UNDO, logId),
     /** 最近的操作记录 */
     recentEdits: (): Promise<EditLogEntry[]> => ipcRenderer.invoke(IPC.LEDGER_RECENT_EDITS)
+  },
+  character: {
+    /** 角色档案 + 各自的场次与收支 */
+    list: (): Promise<CharacterRow[]> => ipcRenderer.invoke(IPC.CHARACTER_LIST)
+  },
+  stats: {
+    /** 统计总览 + 按副本 / 按角色 / 按月 */
+    overview: (): Promise<StatisticsData> => ipcRenderer.invoke(IPC.STATS_OVERVIEW)
   },
   log: {
     /** 把一条错误交给主进程落盘，返回日志文件路径 */
