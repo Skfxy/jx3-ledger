@@ -8,8 +8,9 @@ import { XINFA_OPTIONS } from '@renderer/utils/xinfa-icons'
 /**
  * 人工记一笔（E02-S5）。
  *
+ * 形态定的是「表格式」：两列铺开、金额并排大字、净额实时算、Tab 走完全程回车就存。
  * 补录只填总额，没有明细：写库那一侧会锁住金额，任何后续导入都覆盖不了。
- * 时间是可选的——不填就落当天 00:00，宁可显示得像补录，也不编一个看起来真实的开打时间。
+ * 时间可选——不填按当天 00:00，宁可显得像补录，也不编一个看着真实的开打时间。
  */
 const props = defineProps<{ modelValue: boolean }>()
 const emit = defineEmits<{
@@ -23,6 +24,7 @@ const visible = computed({
 })
 
 const saving = ref(false)
+const errorText = ref('')
 const characters = ref<Array<{ name: string; server: string; school: string }>>([])
 
 const characterNames = computed(() => [...new Set(characters.value.map((row) => row.name))])
@@ -53,6 +55,8 @@ function blankForm(): {
 
 const form = reactive(blankForm())
 
+const net = computed(() => (Number(form.income) || 0) - (Number(form.expense) || 0))
+
 /** 心法按门派分组，下拉里一眼看出这门心法属于哪个门派 */
 const schoolGroups = computed(() => {
   const groups = new Map<string, string[]>()
@@ -69,6 +73,7 @@ watch(
   (open) => {
     if (!open) return
     Object.assign(form, blankForm())
+    errorText.value = ''
     void loadCharacters()
   }
 )
@@ -94,29 +99,38 @@ function onCharacterChange(name: string): void {
   if (hit.school) form.school = hit.school
 }
 
-async function save(): Promise<void> {
-  if (!form.characterName.trim()) {
-    ElMessage.warning('先填角色名')
+/** 回车即存；但下拉里的回车是在选选项，不能顺手把表单交出去 */
+function onEnter(event: KeyboardEvent): void {
+  const target = event.target as HTMLElement | null
+  if (target?.closest('.el-select')) return
+  event.preventDefault()
+  void save()
+}
+
+async function save(): Promise<void> {  if (!form.characterName.trim()) {
+    errorText.value = '先填角色名'
     return
   }
   if (!form.dungeonName.trim()) {
-    ElMessage.warning('先填副本名')
+    errorText.value = '先填副本名'
     return
   }
   if (!form.date) {
-    ElMessage.warning('选一下日期')
+    errorText.value = '选一下日期'
     return
   }
   if (form.income <= 0 && form.expense <= 0) {
-    ElMessage.warning('收入和支出至少填一项')
+    errorText.value = '收入和支出至少填一项'
     return
   }
 
   const startedAt = composeManualStartedAt(form.date, form.time)
   if (!startedAt) {
-    ElMessage.warning('日期不合法')
+    errorText.value = '日期不合法'
     return
   }
+
+  errorText.value = ''
   saving.value = true
   try {
     const result = await window.electronAPI.ledger.createManual({
@@ -130,7 +144,7 @@ async function save(): Promise<void> {
       note: form.note
     })
     if (!result.ok) {
-      ElMessage.error(result.reason)
+      errorText.value = result.reason
       return
     }
     ElMessage.success('已记一笔')
@@ -138,7 +152,7 @@ async function save(): Promise<void> {
     visible.value = false
   } catch (error) {
     console.error('[ledger] 人工记账失败:', error)
-    ElMessage.error('保存失败，详情见日志')
+    errorText.value = '保存失败，详情见日志'
   } finally {
     saving.value = false
   }
@@ -146,13 +160,19 @@ async function save(): Promise<void> {
 </script>
 
 <template>
-  <el-dialog v-model="visible" title="人工记一笔" width="560px" append-to-body>
-    <div class="form">
-      <div class="row">
-        <label class="label">角色</label>
+  <el-dialog v-model="visible" width="560px" append-to-body class="manual-dialog">
+    <template #header>
+      <div class="head">
+        <span class="head-title">人工记一笔</span>
+        <span class="head-hint">Tab 逐格填 · 回车保存</span>
+      </div>
+    </template>
+
+    <div class="grid" @keydown.enter.prevent="onEnter">
+      <label class="fld">
+        <span class="fld-label">角色</span>
         <el-select
           v-model="form.characterName"
-          class="field"
           size="small"
           filterable
           allow-create
@@ -162,51 +182,28 @@ async function save(): Promise<void> {
         >
           <el-option v-for="name in characterNames" :key="name" :label="name" :value="name" />
         </el-select>
-      </div>
+      </label>
 
-      <div class="row">
-        <label class="label">区服</label>
-        <el-input
-          v-model="form.server"
-          class="field"
-          size="small"
-          placeholder="留空记作「未知」"
-        />
-      </div>
+      <label class="fld">
+        <span class="fld-label">区服</span>
+        <el-input v-model="form.server" size="small" placeholder="留空记作「未知」" />
+      </label>
 
-      <div class="row">
-        <label class="label">心法</label>
-        <el-select v-model="form.school" class="field" size="small" clearable placeholder="可不填">
-          <el-option-group
-            v-for="group in schoolGroups"
-            :key="group.school"
-            :label="group.school"
-          >
-            <el-option v-for="name in group.names" :key="name" :label="name" :value="name" />
-          </el-option-group>
-        </el-select>
-      </div>
+      <label class="fld full">
+        <span class="fld-label">副本</span>
+        <el-input v-model="form.dungeonName" size="small" placeholder="例如 25人英雄洛阳之战" />
+      </label>
 
-      <div class="row">
-        <label class="label">副本</label>
-        <el-input
-          v-model="form.dungeonName"
-          class="field"
-          size="small"
-          placeholder="例如 25人英雄洛阳之战"
-        />
-      </div>
-
-      <div class="row">
-        <label class="label">时间</label>
-        <div class="field field-inline">
+      <label class="fld">
+        <span class="fld-label">日期 / 时间</span>
+        <div class="pair">
           <el-date-picker
             v-model="form.date"
             type="date"
             size="small"
             value-format="YYYY-MM-DD"
             placeholder="日期"
-            class="date"
+            class="grow"
           />
           <el-time-select
             v-model="form.time"
@@ -216,35 +213,55 @@ async function save(): Promise<void> {
             end="23:45"
             clearable
             placeholder="可不填"
-            class="time"
+            class="clock"
           />
         </div>
-      </div>
+      </label>
 
-      <div class="row">
-        <label class="label">收入</label>
-        <el-input-number v-model="form.income" :min="0" :step="100" size="small" class="field" />
-      </div>
+      <label class="fld">
+        <span class="fld-label">心法</span>
+        <el-select v-model="form.school" size="small" clearable placeholder="可不填">
+          <el-option-group v-for="group in schoolGroups" :key="group.school" :label="group.school">
+            <el-option v-for="name in group.names" :key="name" :label="name" :value="name" />
+          </el-option-group>
+        </el-select>
+      </label>
 
-      <div class="row">
-        <label class="label">支出</label>
-        <el-input-number v-model="form.expense" :min="0" :step="100" size="small" class="field" />
-      </div>
-
-      <div class="row">
-        <label class="label">备注</label>
-        <el-input
-          v-model="form.note"
-          type="textarea"
-          :rows="2"
+      <label class="fld">
+        <span class="fld-label">收入（金）</span>
+        <el-input-number
+          v-model="form.income"
+          :min="0"
+          :step="100"
+          :controls="false"
           size="small"
-          maxlength="120"
-          show-word-limit
-          placeholder="可不填"
+          class="money"
         />
+      </label>
+
+      <label class="fld">
+        <span class="fld-label">支出（金）</span>
+        <el-input-number
+          v-model="form.expense"
+          :min="0"
+          :step="100"
+          :controls="false"
+          size="small"
+          class="money"
+        />
+      </label>
+
+      <label class="fld full">
+        <span class="fld-label">备注</span>
+        <el-input v-model="form.note" size="small" maxlength="120" placeholder="可不填" />
+      </label>
+
+      <div class="sum">
+        <span>这一场净额</span>
+        <b :class="{ neg: net < 0 }">{{ (net >= 0 ? '+' : '−') + Math.abs(net).toLocaleString('zh-CN') }}</b>
       </div>
 
-      <p class="hint">时间不填按当天 00:00 记。手动补录的场次不参与支出明细展开。</p>
+      <div class="err">{{ errorText }}</div>
     </div>
 
     <template #footer>
@@ -255,50 +272,97 @@ async function save(): Promise<void> {
 </template>
 
 <style scoped>
-.form {
+.head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.head-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+}
+
+.head-hint {
+  font-size: 11px;
+  color: var(--el-text-color-secondary);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.fld {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-}
-
-.row {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-}
-
-.label {
-  flex: none;
-  width: 48px;
-  padding-top: 6px;
-  font-size: 13px;
-  color: var(--el-text-color-regular);
-}
-
-.field {
-  flex: 1;
+  gap: 5px;
   min-width: 0;
 }
 
-.field-inline {
-  display: flex;
-  gap: 8px;
+.fld.full {
+  grid-column: 1 / -1;
 }
 
-.date {
-  flex: 1;
-  min-width: 0;
-}
-
-.time {
-  width: 120px;
-  flex: none;
-}
-
-.hint {
-  margin: 2px 0 0;
+.fld-label {
   font-size: 12px;
-  line-height: 1.5;
   color: var(--el-text-color-secondary);
+}
+
+.pair {
+  display: flex;
+  gap: 6px;
+}
+
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.clock {
+  width: 104px;
+  flex: none;
+}
+
+.money {
+  width: 100%;
+}
+
+.money :deep(.el-input__inner) {
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  height: 32px;
+}
+
+.sum {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-top: 1px dashed var(--el-border-color);
+  padding-top: 10px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
+.sum b {
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+  color: #3ba272;
+}
+
+.sum b.neg {
+  color: #e2503f;
+}
+
+.err {
+  grid-column: 1 / -1;
+  min-height: 14px;
+  font-size: 11px;
+  color: var(--el-color-danger);
 }
 </style>
