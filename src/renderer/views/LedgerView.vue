@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, h, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import dayjs from 'dayjs'
 import { ElMessage } from 'element-plus'
@@ -14,6 +14,7 @@ import type {
 } from '@shared/types'
 import { parseDungeonScale } from '@shared/dungeon-scale'
 import PageShell from '@renderer/components/PageShell.vue'
+import GoldText from '@renderer/components/GoldText.vue'
 import ManualRaidDialog from '@renderer/components/ManualRaidDialog.vue'
 import { useAppStore } from '@renderer/stores/app'
 import { MOCK_EXPENSES, MOCK_ROWS } from '@renderer/mocks/ledger-mock'
@@ -240,20 +241,6 @@ onUnmounted(() => {
 
 const characters = computed(() => (showMock.value ? [] : view.value.facets.characters))
 
-/** 万以上折成"万"，否则按千分位；金团金额动辄上万，直接铺满数字反而不好读 */
-function gold(value: number): string {
-  if (Math.abs(value) >= 10000) {
-    const wan = value / 10000
-    return `${wan.toFixed(wan % 1 === 0 ? 0 : 1)} 万`
-  }
-  return value.toLocaleString('zh-CN')
-}
-
-function signed(value: number): string {
-  if (value > 0) return `+${gold(value)}`
-  return gold(value)
-}
-
 /** 门派生出的角色分类已删：心法图标本身就是门派标识（用户 2026-12-11 定） */
 function schoolOf(row: LedgerRowData): string {
   return schoolOfXinfa(row.xinfa) || '未识别'
@@ -403,19 +390,33 @@ function summaryMethod(payload: { columns: Array<{ property?: string; label?: st
     }
     switch (column.property) {
       case 'income':
-        sums[index] = gold(rows.value.reduce((acc, row) => acc + row.income, 0))
+        sums[index] = money(total('income'))
         break
       case 'expense':
-        sums[index] = gold(rows.value.reduce((acc, row) => acc + row.expense, 0))
+        sums[index] = money(total('expense'))
         break
       case 'net':
-        sums[index] = signed(rows.value.reduce((acc, row) => acc + row.net, 0))
+        sums[index] = money(total('net'), true)
         break
       default:
         sums[index] = ''
     }
   })
   return sums
+}
+
+/**
+ * 表格合计行的金额。
+ *
+ * Element Plus 把 summary-method 的返回值直接塞进 `h('div', [值])`，所以给 VNode
+ * 也能正常渲染；类型上它只声明了 `string[]`，这里显式绕过去，注释留个说明。
+ */
+function money(value: number, showPlus = false): string {
+  return h(GoldText, { value, showPlus }) as unknown as string
+}
+
+function total(field: 'income' | 'expense' | 'net'): number {
+  return rows.value.reduce((acc, row) => acc + row[field], 0)
 }
 
 const emptyText = computed(() => {
@@ -486,16 +487,20 @@ function goSetup(): void {
         </div>
         <div class="stat">
           <span class="stat-label">总收入</span>
-          <span class="stat-value income">{{ gold(view.aggregates.incomeTotal) }}</span>
+          <span class="stat-value income">
+            <GoldText :value="view.aggregates.incomeTotal" />
+          </span>
         </div>
         <div class="stat">
           <span class="stat-label">总支出</span>
-          <span class="stat-value expense">{{ gold(view.aggregates.expenseTotal) }}</span>
+          <span class="stat-value expense">
+            <GoldText :value="view.aggregates.expenseTotal" />
+          </span>
         </div>
         <div class="stat">
           <span class="stat-label">总净额</span>
           <span class="stat-value" :class="view.aggregates.netTotal >= 0 ? 'income' : 'expense'">
-            {{ signed(view.aggregates.netTotal) }}
+            <GoldText :value="view.aggregates.netTotal" show-plus />
           </span>
         </div>
         <div class="stat-note">按当前筛选统计，不含已排除</div>
@@ -524,8 +529,8 @@ function goSetup(): void {
                   :key="index"
                   class="expense-item"
                 >
-                  <span class="expense-amount mono">{{ gold(item.amount) }}</span>
-                  <span class="expense-sep">金 ·</span>
+                  <GoldText class="expense-amount" :value="item.amount" />
+                  <span class="expense-sep">·</span>
                   <span class="expense-name">{{ item.label }}</span>
                 </div>
                 <p v-if="expenseItems(row.id).length === 0" class="expense-empty">
@@ -592,7 +597,7 @@ function goSetup(): void {
           </template>
         </el-table-column>
 
-        <el-table-column prop="income" label="个人收入" width="94" align="right" sortable="custom">
+        <el-table-column prop="income" label="个人收入" width="126" align="right" sortable="custom">
           <template #default="{ row }">
             <div v-if="isEditing(row, 'income')" class="cell-editor">
               <el-input
@@ -607,8 +612,8 @@ function goSetup(): void {
               />
             </div>
             <div v-else class="cell-money">
-              <span class="mono" :class="row.income > 0 ? 'money-in' : 'dim'">
-                {{ gold(row.income) }}
+              <span :class="row.income > 0 ? 'money-in' : 'dim'">
+                <GoldText :value="row.income" />
               </span>
               <el-icon
                 v-if="canAdjust(row)"
@@ -625,7 +630,7 @@ function goSetup(): void {
         <el-table-column
           prop="expense"
           label="个人支出"
-          width="94"
+          width="126"
           align="right"
           sortable="custom"
         >
@@ -649,14 +654,14 @@ function goSetup(): void {
                 placement="top"
               >
                 <span
-                  class="mono money-out expense-link"
+                  class="money-out expense-link"
                   data-testid="expense-toggle"
                   @click="toggleExpense(row)"
                 >
-                  {{ gold(row.expense) }}
+                  <GoldText :value="row.expense" />
                 </span>
               </el-tooltip>
-              <span v-else class="mono dim">{{ gold(row.expense) }}</span>
+              <span v-else class="dim"><GoldText :value="row.expense" /></span>
               <el-icon
                 v-if="canAdjust(row)"
                 class="pencil"
@@ -669,10 +674,10 @@ function goSetup(): void {
           </template>
         </el-table-column>
 
-        <el-table-column prop="net" label="净额" width="88" align="right" sortable="custom">
+        <el-table-column prop="net" label="净额" width="130" align="right" sortable="custom">
           <template #default="{ row }">
-            <span class="mono net" :class="{ positive: row.net > 0, negative: row.net < 0 }">
-              {{ signed(row.net) }}
+            <span class="net" :class="{ positive: row.net > 0, negative: row.net < 0 }">
+              <GoldText :value="row.net" show-plus />
             </span>
           </template>
         </el-table-column>
@@ -680,7 +685,9 @@ function goSetup(): void {
         <!-- 钱是怎么进来的：自动从聊天记录识别，还是自己补记 -->
         <el-table-column label="来源" width="96">
           <template #default="{ row }">
-            <span class="source-cell">{{ sourceText(row) }}</span>
+            <span class="source-tag" :class="row.source === 'manual' ? 'is-manual' : ''">
+              {{ sourceText(row) }}
+            </span>
           </template>
         </el-table-column>
       </el-table>
@@ -731,7 +738,8 @@ function goSetup(): void {
         <span v-if="showMock" class="pager-note">示例数据不分页</span>
         <template v-else>
           <span class="pager-note">
-            共 {{ view.total }} 条，全部合计 {{ signed(view.aggregates.netTotal) }}
+            共 {{ view.total }} 条，全部合计
+            <GoldText :value="view.aggregates.netTotal" show-plus size="sm" />
           </span>
           <el-pagination
             v-model:current-page="page"
@@ -1029,10 +1037,23 @@ function goSetup(): void {
   color: var(--el-text-color-secondary);
 }
 
-/* 来源列：灰字、不加胶囊——它只是备注这条账的出处，不该抢金额的注意力 */
-.source-cell {
-  font-size: 12px;
+/* 来源列：低饱和的胶囊，够看清出处，又不跟金额抢注意力 */
+.source-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 1.6;
+  white-space: nowrap;
   color: var(--el-text-color-secondary);
+  background: var(--el-fill-color-light);
+}
+
+/* 手记的那条是自己补的，给一点点暖色，扫一眼能分辨 */
+.source-tag.is-manual {
+  color: var(--el-color-warning-dark-2);
+  background: var(--el-color-warning-light-9);
 }
 
 .dim {
@@ -1088,14 +1109,15 @@ function goSetup(): void {
   }
 }
 
-/* 金额是这张表的主角：字号和字重都往上抬，行距换来的空间花在这里 */
+/* 金额是这张表的主角：字号和字重都往上抬，行距换来的空间花在这里；
+   带上金砖/元宝图标后 17px 会撑破两段式的行，压到 15px 靠字重顶住分量 */
 .cell-money {
   position: relative;
   display: flex;
   align-items: center;
   justify-content: flex-end;
   width: 100%;
-  font-size: 17px;
+  font-size: 15px;
   font-weight: 600;
   letter-spacing: -0.2px;
   /* 给绝对定位的铅笔让开位置，否则悬停时会盖住最后一位数字 */

@@ -3,6 +3,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import dayjs from 'dayjs'
 import { composeManualStartedAt } from '@shared/manual-raid'
+import GoldText from '@renderer/components/GoldText.vue'
 import { XINFA_OPTIONS } from '@renderer/utils/xinfa-icons'
 
 /**
@@ -258,7 +259,7 @@ async function save(): Promise<void> {  if (!form.characterName.trim()) {
 
       <div class="sum">
         <span>这一场净额</span>
-        <b :class="{ neg: net < 0 }">{{ (net >= 0 ? '+' : '−') + Math.abs(net).toLocaleString('zh-CN') }}</b>
+        <b :class="{ neg: net < 0 }"><GoldText :value="net" show-plus /></b>
       </div>
 
       <div class="err">{{ errorText }}</div>
