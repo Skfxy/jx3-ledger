@@ -1,7 +1,7 @@
 # 交付看板：Epic 与 Story 拆分
 
-> 来源：`../prd-jx3-ledger.md`（PRD v1.5.0，2026-12-07）
-> 拆分日期：2026-12-07
+> 来源：`../prd-jx3-ledger.md`（PRD v1.6.0，2026-12-11）
+> 拆分日期：2026-12-07；状态回写：2026-12-11
 > 存储形态：文件式看板（`bmad-agent-po` 依赖的 `_bmad/method/scripts/tickets.py` 在本仓库缺失，未生成 `tickets.toml` 状态机，见文末）
 
 ## 拆分原则
@@ -20,6 +20,29 @@
 | 3 | E03 多角色总览 | 3 | E02-S1 | 与 E04 并行 |
 | 4 | E04 分账与欠账台账 | 4 | E02-S1 | 与 E03 并行 |
 | 5 | E05 导出、备份与悬浮球 | 3 | E01-S8、E03-S1 | S3 可与 S1/S2 并行 |
+
+## Story 状态（2026-12-11 回写）
+
+> 本仓库没有 `tickets.toml` 状态机，story 的真实状态以各自 plan 文件的 frontmatter `status` 为准；下表是人工回写，每次收尾一条 story 就更新这里。
+
+| Story | 状态 | 凭据 |
+|---|---|---|
+| E01-S1 ~ S8 | done | `plan-e01-s1` ~ `plan-e01-s8`，均 `status: built` |
+| E02-S1 ~ S4 | done | `plan-e02-s1` ~ `plan-e02-s4`，均 `status: built` |
+| E02-S5 人工记录账本 | done | `plan-e02-s5-manual-entry.md` |
+| E02-S6 角色档案与心法 | done | `plan-e02-s6-school-confirm.md` |
+| E02-S7 从聊天记录补全场次收支 | done（**原「进行中面板」已作废并重切**） | v0.3.0 实现，见 `epic-02` 的 E02-S7 与 Notes；本次未走 plan 文件 |
+| E03-S1 总览页与统计口径 | done | `plan-e03-s1-overview-and-stats.md`（评审 2 条 medium 已修，无遗留） |
+| E03-S2 三类图表 | 未开工 | — |
+| E03-S3 口径一致性与性能 | 未开工 | — |
+| E04-S1 ~ S4 | 未开工 | — |
+| E05-S1 ~ S3 | 未开工 | — |
+
+补充说明：
+
+- **E02-S7 重切原因**：原方案依赖 `current.gkp.jx3dat` 与归档 `.jx3dat`，两者均为加密容器，实测不可解（2026-12-11）。空出的 story 位改承载已落地的「聊天记录补账」，因为它是当前唯一真实入账路径。
+- **E03-S1 的收尾口径**：统计页默认「本月」，可切上月 / 全部 / 自定义；合计卡与角色条可下钻到账本并锁定「计入统计」；统计与账本共用同一句 `include_in_stats = 1 AND status != 'excluded'`（评审时把账本侧补齐了）。
+- **进行中面板**已移入 PRD「以后再说」，不再占 story 位。
 
 ## 里程碑
 
