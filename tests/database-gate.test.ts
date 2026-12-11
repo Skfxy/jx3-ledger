@@ -60,7 +60,8 @@ describe('未配置时开库的闸门', () => {
     expect(versions.map((row) => row.version)).toEqual([
       '001_init',
       '002_import_signature',
-      '003_raid_totals_lock'
+      '003_raid_totals_lock',
+      '004_query_indexes'
     ])
   })
 })

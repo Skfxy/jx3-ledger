@@ -368,6 +368,20 @@ describe('getTodaySummary', () => {
     expect(getTodaySummary(db.db, DAY_START).raidCount).toBe(1)
   })
 
+  it('5 人本（include_in_stats=0）不进今日汇总：与统计页同一口径', () => {
+    const db = makeDb()
+    const outcome = importArchive(db.db, archive(), meta())
+    const raidId = (outcome as { raidId: number }).raidId
+    setStartedAt(db, raidId, '2026-12-09T07:00:00+08:00')
+
+    // 过去这里只判 status，5 人本会带着收益进托盘的「今天赚了多少」
+    db.db.prepare('UPDATE raids SET include_in_stats = 0 WHERE id = ?').run(raidId)
+
+    const summary = getTodaySummary(db.db, DAY_START)
+    expect(summary.raidCount).toBe(0)
+    expect(summary.netTotal).toBe(0)
+  })
+
   it('excluded 的场次不计入，今天没有场次时返回 0', () => {
     const db = makeDb()
     const outcome = importArchive(db.db, archive(), meta())

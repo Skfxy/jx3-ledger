@@ -4,6 +4,7 @@ import type { LedgerRowData, LedgerSummary, ManualRaidInput, ManualRaidResult } 
 import { countsInStats, parseDungeonScale, SCALE_EXCLUDED_NOTE } from '@shared/dungeon-scale'
 import { characterNameOf } from '@main/services/game-dir'
 import type { ParsedArchive } from '@main/services/gkp-parse'
+import { COUNTED_RAID_SQL, STAT_TOTALS_SQL, timeWhere } from '@main/services/query-scope'
 
 /**
  * 账本写入层（E01-S7）。
@@ -591,19 +592,20 @@ export function listRaids(db: Db, limit = 500): LedgerRowData[] {
     .all(limit) as LedgerRowData[]
 }
 
-/** 汇总只算未排除的场次；System 收支在 recomputeTotals 里就没进 income/expense */
+/**
+ * 汇总与统计同一口径（E03-S3）：5 人本、已排除的场次都不算。
+ * 过去这里只写 `status != 'excluded'`，于是托盘的「今天赚了多少」和统计页
+ * 对同一个问题给出两个答案，而且都不报错。
+ */
 export function getLedgerSummary(db: Db): LedgerSummary {
-  const row = db
+  // 聚合列也从 query-scope 取：同一个问题，SUM 只该有一种写法
+  return db
     .prepare(
-      `SELECT COUNT(*) AS "raidCount",
-              COALESCE(SUM(income_total), 0) AS "incomeTotal",
-              COALESCE(SUM(expense_total), 0) AS "expenseTotal",
-              COALESCE(SUM(net_total), 0) AS "netTotal"
-       FROM raids
-       WHERE status != 'excluded'`
+      `SELECT ${STAT_TOTALS_SQL}
+       FROM raids r
+       WHERE ${COUNTED_RAID_SQL}`
     )
     .get() as LedgerSummary
-  return row
 }
 
 /** 库里有多少场次（含 excluded），空库判断用 */
@@ -621,20 +623,23 @@ export interface TodaySummary {
 /**
  * 今日汇总，托盘菜单用。
  *
+ * 口径与统计页一致（E03-S3）：5 人本和已排除的场次都不进「今天赚了多少」，
+ * 否则托盘和统计页会给出两个数字。
+ *
  * `started_at` 在库里同时存在两种格式：解析出来的 `2026-12-07T20:43:37+08:00`
- * 和兜底的 `...Z`。直接比字符串会把时区不同的行排错位，所以两边都过 `datetime()`，
- * 让 SQLite 归一成 UTC 再比。日期边界由调用方按本地时区算好传进来。
+ * 和兜底的 `...Z`。直接比字符串会把时区不同的行排错位，所以走 `timeWhere` 里的
+ * `datetime()` 归一。日期边界由调用方按本地时区算好传进来。
  */
 export function getTodaySummary(db: Db, dayStartIso: string): TodaySummary {
-  return db
+  const time = timeWhere({ from: dayStartIso })
+  const row = db
     .prepare(
-      `SELECT COUNT(*) AS "raidCount",
-              COALESCE(SUM(net_total), 0) AS "netTotal"
-       FROM raids
-       WHERE status != 'excluded'
-         AND datetime(started_at) >= datetime(?)`
+      `SELECT ${STAT_TOTALS_SQL}
+       FROM raids r
+       WHERE ${COUNTED_RAID_SQL} AND ${time.sql}`
     )
-    .get(dayStartIso) as TodaySummary
+    .get(...time.params) as TodaySummary & { incomeTotal: number; expenseTotal: number }
+  return { raidCount: row.raidCount, netTotal: row.netTotal }
 }
 
 /**

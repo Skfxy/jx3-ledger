@@ -503,7 +503,7 @@ function goSetup(): void {
             <GoldText :value="view.aggregates.netTotal" show-plus />
           </span>
         </div>
-        <div class="stat-note">按当前筛选统计，不含已排除</div>
+        <div class="stat-note">合计与下方列表一致，含已排除场次</div>
       </div>
 
       <el-table

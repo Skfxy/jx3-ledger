@@ -11,6 +11,13 @@ import type {
   StatisticsData
 } from '@shared/types'
 import { parseDungeonScale } from '@shared/dungeon-scale'
+import {
+  COUNTED_RAID_SQL,
+  LEDGER_TOTALS_SQL,
+  STAT_TOTALS_SQL,
+  buildWhere,
+  timeWhere
+} from '@main/services/query-scope'
 
 /**
  * 账本查询层（E02-S2）。
@@ -47,74 +54,9 @@ const DEFAULT_PAGE_SIZE = 50
 const MAX_PAGE_SIZE = 200
 
 /**
- * 唯一口径：只算「计入统计且没被排除」的场次。
- * 5 人本、标成 excluded 的都不进统计；账本的「计入统计」筛选与统计页共用这一句，
- * 否则两边的合计早晚有一天会差几场，而且都不报错。
+ * 口径、时间区间、WHERE 拼装与聚合列都在 `query-scope.ts`：
+ * 本文件只负责拿它们拼句子，绝不自己再写一遍「一场算不算钱」。
  */
-const COUNTED_RAID_SQL = "r.include_in_stats = 1 AND r.status != 'excluded'"
-
-interface Where {
-  sql: string
-  params: unknown[]
-}
-
-/**
- * 时间区间条件：账本筛选与统计页共用这一份。
- *
- * `started_at` 里混着 `+08:00` 与 `Z` 两种写法，必须先归一成 UTC 再比；
- * 也绝不能改成截字符串比较——跨零点的场次会被算到别的月里。
- */
-function timeWhere(filter: Pick<RaidFilter, 'from' | 'to'>): Where {
-  const parts: string[] = []
-  const params: unknown[] = []
-
-  if (filter.from) {
-    parts.push('datetime(r.started_at) >= datetime(?)')
-    params.push(filter.from)
-  }
-  if (filter.to) {
-    parts.push('datetime(r.started_at) <= datetime(?)')
-    params.push(filter.to)
-  }
-
-  return { sql: parts.join(' AND '), params }
-}
-
-/** 拼 WHERE；所有值都走占位符，只有片段的形态由这里决定 */
-function buildWhere(filter: RaidFilter): Where {
-  const parts: string[] = []
-  const params: unknown[] = []
-
-  const keyword = filter.keyword?.trim()
-  if (keyword) {
-    parts.push('(c.name LIKE ? OR r.dungeon_name LIKE ? OR c.server LIKE ?)')
-    const like = `%${keyword}%`
-    params.push(like, like, like)
-  }
-  if (filter.character) {
-    parts.push('c.name = ?')
-    params.push(filter.character)
-  }
-  if (filter.dungeon) {
-    parts.push('r.dungeon_name = ?')
-    params.push(filter.dungeon)
-  }
-  if (filter.source === 'auto' || filter.source === 'manual') {
-    parts.push('r.source = ?')
-    params.push(filter.source)
-  }
-  if (filter.stats === 'included') parts.push(COUNTED_RAID_SQL)
-  if (filter.stats === 'excluded') parts.push("r.status = 'excluded'")
-
-  // 时间区间与统计页共用同一段表达式，两边数字才可能对得上
-  const time = timeWhere(filter)
-  if (time.sql) {
-    parts.push(time.sql)
-    params.push(...time.params)
-  }
-
-  return { sql: parts.length > 0 ? `WHERE ${parts.join(' AND ')}` : '', params }
-}
 
 function clampInt(value: unknown, fallback: number, min: number, max: number): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return fallback
@@ -141,6 +83,20 @@ function orderClause(filter: RaidFilter): string {
   return `ORDER BY ${column} ${direction}, r.id DESC`
 }
 
+/**
+ * 按开始时间排序时点名用 `idx_raids_started_dt`（004 迁移）。
+ *
+ * 原因：口径里有 `status != 'excluded'`，planner 估不出范围，就退回「全表算 datetime
+ * 再排临时 B 树」——5 万行实测 145ms，凑够 50 行也得先排完 5 万行。
+ * 这条索引本身按 datetime(started_at) 排好，顺着扫、边扫边过滤、凑够一页就停，
+ * 实测 0.3ms。代价是索引名写死在 SQL 里：004 迁移若删掉这条索引，这里会直接报错，
+ * 而不是悄悄慢回去。
+ */
+function pageIndexHint(filter: RaidFilter): string {
+  const field = filter.sortBy && filter.sortBy in SORT_COLUMNS ? filter.sortBy : 'startedAt'
+  return field === 'startedAt' ? ' INDEXED BY idx_raids_started_dt' : ''
+}
+
 function emptyPage(page: number, pageSize: number): RaidPage {
   return {
     rows: [],
@@ -161,10 +117,7 @@ export function queryRaids(db: Db, input: RaidFilter = {}): RaidPage {
 
   const totalRow = db
     .prepare(
-      `SELECT COUNT(*) AS "count",
-              COALESCE(SUM(r.income_total), 0) AS "incomeTotal",
-              COALESCE(SUM(r.expense_total), 0) AS "expenseTotal",
-              COALESCE(SUM(r.net_total), 0) AS "netTotal"
+      `SELECT ${LEDGER_TOTALS_SQL}
        FROM raids r
        JOIN characters c ON c.id = r.character_id
        ${where.sql}`
@@ -195,7 +148,7 @@ export function queryRaids(db: Db, input: RaidFilter = {}): RaidPage {
               r.status AS status,
               r.source AS source,
               r.include_in_stats AS "includeInStats"
-       FROM raids r
+       FROM raids r${pageIndexHint(filter)}
        JOIN characters c ON c.id = r.character_id
        ${where.sql}
        ${orderClause(filter)}
@@ -241,10 +194,7 @@ export function listRaidsForExport(
 
   const aggregates = db
     .prepare(
-      `SELECT COUNT(*) AS "count",
-              COALESCE(SUM(r.income_total), 0) AS "incomeTotal",
-              COALESCE(SUM(r.expense_total), 0) AS "expenseTotal",
-              COALESCE(SUM(r.net_total), 0) AS "netTotal"
+      `SELECT ${LEDGER_TOTALS_SQL}
        FROM raids r
        JOIN characters c ON c.id = r.character_id
        ${where.sql}`
@@ -290,7 +240,12 @@ export function listRaidsForExport(
   return { rows, aggregates }
 }
 
-/** 下拉候选：库里出现过的角色与副本，不受当前筛选影响 */function readFacets(db: Db): RaidPage['facets'] {
+/** 下拉候选：库里出现过的角色与副本，不受当前筛选影响；同样按 data_revision 缓存 */
+function readFacets(db: Db): RaidPage['facets'] {
+  const revision = revisionOf(db)
+  const cached = facetsCache.get(db)
+  if (revision !== null && cached && cached.revision === revision) return cached.facets
+
   const characters = db
     .prepare(
       `SELECT DISTINCT c.name AS name FROM raids r JOIN characters c ON c.id = r.character_id ORDER BY c.name`
@@ -300,10 +255,12 @@ export function listRaidsForExport(
     .prepare('SELECT DISTINCT dungeon_name AS name FROM raids ORDER BY dungeon_name')
     .all() as Array<{ name: string }>
 
-  return {
+  const facets = {
     characters: characters.map((row) => row.name),
     dungeons: dungeons.map((row) => row.name)
   }
+  if (revision !== null) facetsCache.set(db, { revision, facets })
+  return facets
 }
 
 /**
@@ -399,18 +356,67 @@ export function queryCharacters(db: Db): CharacterRow[] {
   }))
 }
 
+/**
+ * 统计页的聚合缓存（E03-S3）。
+ *
+ * 5 万场次实测首屏 P95 ≈1.1s，五条聚合各自整表扫一遍；同一个区间被反复打开
+ * （切到统计页再切回来、改一下筛选再撤回）时没必要重算。
+ *
+ * 失效不靠「谁改完记得清」，而是读 `data_revision`——004 迁移里由触发器维护，
+ * 任何对 raids / characters 的写都会把它加一。缓存键带上版本号，写入天然全部失效。
+ * 老库没有这张表时返回 null，直接走实时查询，不会读到脏数据。
+ */
+const statisticsCache = new WeakMap<object, Map<string, StatisticsData>>()
+const facetsCache = new WeakMap<object, { revision: number; facets: RaidPage['facets'] }>()
+
+function revisionOf(db: Db): number | null {
+  try {
+    const row = db.prepare('SELECT value FROM data_revision WHERE id = 1').get() as
+      | { value: number }
+      | undefined
+    return row ? row.value : null
+  } catch {
+    return null
+  }
+}
+
 /** 统计页：总览 + 按副本 / 按角色 / 按月；区间与账本共用 `timeWhere` */
 export function queryStatistics(db: Db, filter: Pick<RaidFilter, 'from' | 'to'> = {}): StatisticsData {
+  const revision = revisionOf(db)
+  const key = `${revision}|${filter.from ?? ''}|${filter.to ?? ''}`
+
+  if (revision !== null) {
+    const cached = statisticsCache.get(db)?.get(key)
+    if (cached) return cached
+  }
+
+  const result = computeStatistics(db, filter)
+
+  if (revision !== null) {
+    let bucket = statisticsCache.get(db)
+    if (!bucket) {
+      bucket = new Map()
+      statisticsCache.set(db, bucket)
+    }
+    // 只是防用户来回切几十个区间把内存拖大，超出就整袋丢掉重来
+    if (bucket.size >= 16) bucket.clear()
+    bucket.set(key, result)
+  }
+
+  return result
+}
+
+function computeStatistics(
+  db: Db,
+  filter: Pick<RaidFilter, 'from' | 'to'>
+): StatisticsData {
   // 口径 + 区间：四条 SQL 全部挂同一段条件，少挂一条就会出现「合计对不上排行」
   const time = timeWhere(filter)
   const scope = `WHERE ${COUNTED_RAID_SQL}${time.sql ? ` AND ${time.sql}` : ''}`
 
   const overview = db
     .prepare(
-      `SELECT COUNT(*) AS raidCount,
-              COALESCE(SUM(r.income_total), 0) AS incomeTotal,
-              COALESCE(SUM(r.expense_total), 0) AS expenseTotal,
-              COALESCE(SUM(r.net_total), 0) AS netTotal,
+      `SELECT ${STAT_TOTALS_SQL},
               MIN(r.started_at) AS firstAt,
               MAX(r.started_at) AS lastAt
        FROM raids r
@@ -418,14 +424,9 @@ export function queryStatistics(db: Db, filter: Pick<RaidFilter, 'from' | 'to'> 
     )
     .get(...time.params) as Omit<StatisticsData['overview'], 'avgNet'> & { firstAt: string | null }
 
-  const sumSql = `COUNT(*) AS raidCount,
-                  COALESCE(SUM(r.income_total), 0) AS incomeTotal,
-                  COALESCE(SUM(r.expense_total), 0) AS expenseTotal,
-                  COALESCE(SUM(r.net_total), 0) AS netTotal`
-
   const byDungeon = db
     .prepare(
-      `SELECT r.dungeon_name AS label, ${sumSql}
+      `SELECT r.dungeon_name AS label, ${STAT_TOTALS_SQL}
        FROM raids r ${scope}
        GROUP BY r.dungeon_name
        ORDER BY netTotal DESC, raidCount DESC`
@@ -434,7 +435,7 @@ export function queryStatistics(db: Db, filter: Pick<RaidFilter, 'from' | 'to'> 
 
   const byCharacter = db
     .prepare(
-      `SELECT c.name AS label, ${sumSql}
+      `SELECT c.name AS label, ${STAT_TOTALS_SQL}
        FROM raids r JOIN characters c ON c.id = r.character_id
        ${scope}
        GROUP BY c.name
@@ -445,7 +446,7 @@ export function queryStatistics(db: Db, filter: Pick<RaidFilter, 'from' | 'to'> 
   // 月份直接截字符串前 7 位：started_at 里带本地偏移，转 UTC 会把月末几小时挪到上个月
   const byMonth = db
     .prepare(
-      `SELECT substr(r.started_at, 1, 7) AS label, ${sumSql}
+      `SELECT substr(r.started_at, 1, 7) AS label, ${STAT_TOTALS_SQL}
        FROM raids r ${scope}
        GROUP BY label
        ORDER BY label ASC`
@@ -455,7 +456,7 @@ export function queryStatistics(db: Db, filter: Pick<RaidFilter, 'from' | 'to'> 
   // 折线要按角色切换，所以多取一维：月 × 角色。同一段 scope、同一段 substr，口径不会分叉
   const byMonthByCharacter = db
     .prepare(
-      `SELECT substr(r.started_at, 1, 7) AS label, c.name AS character, ${sumSql}
+      `SELECT substr(r.started_at, 1, 7) AS label, c.name AS character, ${STAT_TOTALS_SQL}
        FROM raids r JOIN characters c ON c.id = r.character_id
        ${scope}
        GROUP BY label, c.name

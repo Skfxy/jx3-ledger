@@ -33,7 +33,7 @@
 | E02-S7 从聊天记录补全场次收支 | done（**原「进行中面板」已作废并重切**） | v0.3.0 实现，见 `epic-02` 的 E02-S7 与 Notes；本次未走 plan 文件 |
 | E03-S1 总览页与统计口径 | done | `plan-e03-s1-overview-and-stats.md`（评审 2 条 medium 已修，无遗留） |
 | E03-S2 三类图表 | done | `plan-e03-s2-three-charts.md`（月度折线 + 副本净额/场次切换 + 角色对比；系统收支曲线按决定不做；评审 1 条 low 已修，无遗留） |
-| E03-S3 口径一致性与性能 | 未开工 | — |
+| E03-S3 口径一致性与性能 | done | `plan-e03-s3-consistency-and-performance.md`（口径收进 `query-scope.ts`；托盘今日汇总改统一口径；004 索引 + `data_revision` 触发器缓存；5 万场次首屏 P95 1106ms → 176ms；100 组随机对账差异 0） |
 | ~~E04-S1 ~ S3~~ | 作废（2026-12-11 整条移除：账本只记本人收支，见 D-PRD-8） | — |
 | E05-S1 导出当前筛选 | done | `plan-e05-s1-export-current-filter.md`（CSV / Excel / 图片；评审 1 条 medium 已修，图片需真机复验） |
 | ~~E05-S2 备份 / 恢复 / 迁移~~ | 暂缓（2026-12-11 用户决定：先做主线功能） | 见 `_bmad-output/deferred-work.md` |
