@@ -1,0 +1,161 @@
+import { describe, expect, it } from 'vitest'
+import {
+  GOLD_PER_BRICK,
+  isWageGain,
+  normalizeName,
+  parseAuctionStart,
+  parseGoldCost,
+  parseMoneyGain,
+  parseSettlement,
+  parseSubsidy,
+  parseTrade
+} from '@main/services/chatlog-parse'
+
+/**
+ * 样本全部是 2026-12-09 真机聊天库里的原文（逐字抄录），
+ * 不是构造句：这条用例的用处就是防止正则被"顺手改宽松"以后误杀。
+ */
+
+const HERO_SETTLEMENT =
+  '[房间][很硬的盾·幽月轮]：拍团目前总收入为：705500金，补贴总费用：12500金， 实际可用分配金额：693000金， 分配人数：25， 每人底薪：27720金。'
+const NORMAL_SETTLEMENT =
+  '[房间][罗大憾·梦江南]：拍团目前总收入为：150700金，补贴总费用：0金， 实际可用分配金额：150700金， 分配人数：21， 每人底薪：7176金。'
+const RECALC_SETTLEMENT =
+  '[房间][胤山·幽月轮]：拍团目前总收入为：733800金，补贴总费用：137000金， 实际可用分配金额：596800金， 分配人数：25， 每人底薪：23872金。'
+
+describe('parseSettlement', () => {
+  it('解析英雄场结算', () => {
+    expect(parseSettlement(HERO_SETTLEMENT)).toEqual({
+      totalGold: 705500,
+      subsidyGold: 12500,
+      payableGold: 693000,
+      headCount: 25,
+      baseGold: 27720
+    })
+  })
+
+  it('解析普通场结算', () => {
+    expect(parseSettlement(NORMAL_SETTLEMENT)).toEqual({
+      totalGold: 150700,
+      subsidyGold: 0,
+      payableGold: 150700,
+      headCount: 21,
+      baseGold: 7176
+    })
+  })
+
+  it('同一场重算：后一条覆盖前一条', () => {
+    expect(parseSettlement(RECALC_SETTLEMENT)).toEqual({
+      totalGold: 733800,
+      subsidyGold: 137000,
+      payableGold: 596800,
+      headCount: 25,
+      baseGold: 23872
+    })
+  })
+
+  it('空格与全半角冒号都容忍', () => {
+    const compact = '拍团目前总收入为:705500金,补贴总费用:12500金,实际可用分配金额:693000金,分配人数:25,每人底薪:27720金。'
+    expect(parseSettlement(compact)?.baseGold).toBe(27720)
+  })
+
+  it('字段缺失不返回半个对象', () => {
+    expect(parseSettlement('拍团目前总收入为：705500金，分配人数：25')).toBeNull()
+  })
+})
+
+describe('parseMoneyGain', () => {
+  it('工资到账是纯数字', () => {
+    expect(parseMoneyGain('你获得：2772000。')).toBe(2772000)
+    expect(parseMoneyGain('你获得：717600')).toBe(717600)
+    expect(parseMoneyGain('你获得：1000。')).toBe(1000)
+  })
+
+  it('拾取物品不算金币', () => {
+    expect(parseMoneyGain('你获得：[苍生·五气归元丹] × 4。')).toBeNull()
+    expect(parseMoneyGain('你获得：[风语·坠宵熔锭（内攻）] × 4。')).toBeNull()
+  })
+
+  it('工资 = 底薪 × 100 分，两条实测都吻合', () => {
+    const hero = parseSettlement(HERO_SETTLEMENT)
+    const normal = parseSettlement(NORMAL_SETTLEMENT)
+    expect(hero && isWageGain(hero, 2772000)).toBe(true)
+    expect(normal && isWageGain(normal, 717600)).toBe(true)
+    // 普通场那条杂项到账（128081038）不该被当成工资
+    expect(normal && isWageGain(normal, 128081038)).toBe(false)
+  })
+})
+
+describe('parseGoldCost', () => {
+  it('普通写法', () => {
+    expect(parseGoldCost('5000金')).toBe(5000)
+    expect(parseGoldCost('0金')).toBe(0)
+  })
+
+  it('金砖按 1000 金折算', () => {
+    expect(GOLD_PER_BRICK).toBe(1000)
+    expect(parseGoldCost('3金砖')).toBe(3000)
+    expect(parseGoldCost('1金砖2000金')).toBe(3000)
+    expect(parseGoldCost('2金砖1000金')).toBe(3000)
+  })
+
+  it('认不出来的不猜', () => {
+    expect(parseGoldCost('若干')).toBeNull()
+    expect(parseGoldCost('')).toBeNull()
+  })
+})
+
+describe('parseTrade', () => {
+  it('房间频道的成交', () => {
+    expect(
+      parseTrade('[房间][区长·剑胆琴心]：[区长·剑胆琴心]花费[2000金]购买了[朴磐囊]')
+    ).toEqual({
+      buyer: '区长',
+      item: '朴磐囊',
+      gold: 2000,
+      rawCost: '2000金'
+    })
+  })
+
+  it('金砖成交', () => {
+    const trade = parseTrade('[房间][某甲·梦江南]：[某甲·梦江南]花费[1金砖2000金]购买了[泽天陨铁]')
+    expect(trade?.gold).toBe(3000)
+    expect(trade?.buyer).toBe('某甲')
+  })
+
+  it('没带房间前缀的句子不算账', () => {
+    expect(parseTrade('某某花费[2000金]购买了[朴磐囊]')).toBeNull()
+  })
+
+  it('全服公告不是本场成交', () => {
+    const broadcast =
+      '恭喜浩气盟侠士“悲伤星期四@唯我独尊·梦江南”以20万7264金高价夺得竞拍战利品[泽天陨铁]，可喜可贺！'
+    expect(parseTrade(broadcast)).toBeNull()
+  })
+})
+
+describe('parseAuctionStart / parseSubsidy', () => {
+  it('上架', () => {
+    expect(parseAuctionStart('[房间][很硬的盾·幽月轮]：[夕迟指环]开始拍卖')).toEqual({
+      speaker: '很硬的盾',
+      item: '夕迟指环'
+    })
+  })
+
+  it('补贴（含金砖写法）', () => {
+    expect(
+      parseSubsidy('[房间][很硬的盾·幽月轮]：本次分配确认：[熏儿]的补贴为[500金]。')
+    ).toEqual({ character: '熏儿', gold: 500, rawCost: '500金' })
+    expect(
+      parseSubsidy('[房间][很硬的盾·幽月轮]：本次分配确认：[很硬的盾]的补贴为[1金砖2000金]。')?.gold
+    ).toBe(3000)
+  })
+})
+
+describe('normalizeName', () => {
+  it('去掉区服后缀与跨服后缀', () => {
+    expect(normalizeName('悲伤星期四@唯我独尊·梦江南')).toBe('悲伤星期四')
+    expect(normalizeName('区长·剑胆琴心')).toBe('区长')
+    expect(normalizeName('很硬的盾')).toBe('很硬的盾')
+  })
+})
