@@ -1,6 +1,6 @@
 {
   "name": "jx3-ledger",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "剑网三副本账本 - 读取茗伊金团记录，自动记录 PVE 副本收支",
   "main": "./out/main/index.js",
   "author": "xnyf",
