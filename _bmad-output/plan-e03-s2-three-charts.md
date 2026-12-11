@@ -3,14 +3,15 @@ title: 'E03-S2 三类图表'
 type: feature
 ticket: 'epic-03-multi-character-overview'
 created: '2026-12-11'
-status: ready-for-dev
+status: built
 baseline_revision: '0d23062'
 route: 'full'
 route_source: 'auto'
 risk: 'medium'
-review: ''
-review_source: ''
+review: 'quick'
+review_source: 'pinned'
 lenses_ran: []
+review_note: '本宿主无可派发的 context-free 评审子 agent（create_agent 只能创建 OrganizerAgent），Quick lens 改为本会话只读自查（inspection only），结论见 ## Review Triage Log'
 review_loop_iteration: 0
 context:
   - doc/requirements.md
@@ -69,11 +70,12 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `src/shared/types.ts` -- 加 `byMonthByCharacter: Array<StatBucket & { character: string }>` -- 折线需要月×角色，但口径字段沿用 StatBucket
-- [ ] `src/main/services/ledger-query.ts` -- 一条新 SQL（月×角色）挂同一 `scope` -- 口径只能有一处
-- [ ] `src/renderer/components/StatTrendChart.vue` -- 内联 SVG 折线：X 轴月份、Y 轴净额、0 轴高亮；单点/全 0/负值三种退化形态 -- 不引图表库
-- [ ] `src/renderer/views/StatisticsView.vue` -- 趋势区（含角色下拉）+ 副本排行（净额/场次切换）+ 角色对比，删掉按月横条 -- 图表形态替换按条形
-- [ ] `tests/statistics-charts.test.ts` -- 月×角色的口径对账（含跨月边界、排除场次、空区间） -- INV-5 的机器证明
+- [x] `src/shared/types.ts` -- 加 `byMonthByCharacter: Array<StatBucket & { character: string }>` -- 折线需要月×角色，但口径字段沿用 StatBucket
+- [x] `src/main/services/ledger-query.ts` -- 一条新 SQL（月×角色）挂同一 `scope` -- 口径只能有一处
+- [x] `src/renderer/components/StatTrendChart.vue` -- 内联 SVG 折线：X 轴月份、Y 轴净额、0 轴高亮；单点/全 0/负值三种退化形态 -- 不引图表库
+- [x] `src/renderer/views/StatisticsView.vue` -- 趋势区（含角色下拉）+ 副本排行（净额/场次切换）+ 角色对比，删掉按月横条 -- 图表形态替换按条形
+- [x] `tests/statistics-charts.test.ts` -- 月×角色的口径对账（含跨月边界、排除场次、空区间） -- INV-5 的机器证明
+- [x] `tests/stat-charts-geometry.test.ts` + `src/renderer/utils/stat-charts.ts` -- 折线几何与排名计算抽成纯函数并单测 -- 让矩阵 5 行都有测试落点
 
 **Acceptance Criteria:**
 - FR-05: WHEN 用户切到任意区间，the system shall 让折线每月净额与账本同区间按月合计逐项相等（容差 0.01）。
@@ -84,9 +86,26 @@ context:
 
 ## Implementation Notes
 
+- 折线几何（`buildTrendLayout`：单点居中、全 0 退化 `[-1,1]`、只往有数据一侧留 12% 余量、0 轴位置）与排行计算（`rankRows`：净额按绝对值排、条长基准与排序同源）都放在 `src/renderer/utils/stat-charts.ts`，组件只贴坐标。理由：算错不报错，只会安静画歪，必须有单测钉住。
+- 月×角色 SQL 用 `substr(r.started_at,1,7)` + `GROUP BY label, c.name`，挂同一个 `scope` 与 `...time.params`；月份清单以 `byMonth` 为准，切角色时缺月补 0，X 轴不缩。
+- 图表用 `viewBox` 与像素 1:1（`ResizeObserver` 量容器宽），不用 `preserveAspectRatio` 拉伸，避免线宽被拉粗。
+
 ## Plan Change Log
 
+- 2026-12-11（实现期）：原计划只列了 `tests/statistics-charts.test.ts`，但矩阵 5 行里 SINGLE_MONTH / NEGATIVE_MONTH / RANK_TOGGLE 三行落在渲染几何上，数据层测试无法覆盖。追加“抽纯函数 + 几何单测”一项，不改动任何 intent 与口径。
+
 ## Review Triage Log
+
+Quick lens 以本会话只读自查执行（无可派发子 agent），先读 AGENTS.md 与 diff、再逐条对冻结意图核对：
+
+| # | 位置 | 发现 | 判定 | 处理 |
+|---|------|------|------|------|
+| 1 | `StatisticsView.vue` `trendCharacter` | 切换区间后所选角色可能在新结果里不存在，`el-select` 绑着不在选项里的值会显示空白，折线一路贴 0，读起来像「这几个月白干」 | `low`（真实发生，但只在换区间时遇到） | `patch`：`watch(trendCharacters)` 发现值已消失就退回「全部角色」 |
+| 2 | `stat-charts.ts` `rankRows` | 净额与场次都相同时顺序取决于输入序 | `false`：`Array.prototype.sort` 稳定，输入序来自 SQL 的 `ORDER BY netTotal DESC`，同一结果集排序确定；且界面只影响并列两行的先后，不产生错误数字 | 不处理 |
+
+- 复核：`patch` 落地后重跑 Verification 三条命令 —— 窄测 14 passed、全量 34 文件 / 288 用例通过、`npm run type-check` 无错。
+- 无 `intent_gap` / `bad_plan`，无 loopback；`deferred-work.md` 未新增条目（另记一笔外部复评见下）。
+- 遗留：本宿主无法派发 context-free 评审子 agent，本轮评审判定为自查。若需独立 LLM 复评，可对 `baseline_revision: 0d23062` 的 diff 单独跑一次 Quick lens。
 
 ## Design Notes
 

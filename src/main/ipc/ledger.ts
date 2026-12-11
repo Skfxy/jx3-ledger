@@ -112,7 +112,8 @@ export function registerLedgerIpc(): void {
       },
       byDungeon: [],
       byCharacter: [],
-      byMonth: []
+      byMonth: [],
+      byMonthByCharacter: []
     }
     const db = getDatabaseHandle()?.db
     if (!db) return empty

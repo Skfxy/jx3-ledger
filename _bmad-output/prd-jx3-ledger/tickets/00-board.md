@@ -33,7 +33,7 @@
 | E02-S6 角色档案与心法 | done | `plan-e02-s6-school-confirm.md` |
 | E02-S7 从聊天记录补全场次收支 | done（**原「进行中面板」已作废并重切**） | v0.3.0 实现，见 `epic-02` 的 E02-S7 与 Notes；本次未走 plan 文件 |
 | E03-S1 总览页与统计口径 | done | `plan-e03-s1-overview-and-stats.md`（评审 2 条 medium 已修，无遗留） |
-| E03-S2 三类图表 | 未开工 | — |
+| E03-S2 三类图表 | done | `plan-e03-s2-three-charts.md`（月度折线 + 副本净额/场次切换 + 角色对比；系统收支曲线按决定不做；评审 1 条 low 已修，无遗留） |
 | E03-S3 口径一致性与性能 | 未开工 | — |
 | E04-S1 ~ S3 | 未开工（S1 复算 / S2 应收 / S3 实发；S4 已移除） | — |
 | E05-S1 ~ S3 | 未开工 | — |

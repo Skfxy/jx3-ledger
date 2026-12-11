@@ -514,4 +514,11 @@ export interface StatisticsData {
   byDungeon: StatBucket[]
   byCharacter: StatBucket[]
   byMonth: StatBucket[]
+  /**
+   * 月 × 角色，一行一个组合（`label` 是 `2026-12`，`character` 是角色名）。
+   *
+   * 折线要能按角色切换，又不想为每次切换再发一次 IPC——月份数 × 角色数
+   * 撑死几十行，一次取回来在前端挑就够了。
+   */
+  byMonthByCharacter: Array<StatBucket & { character: string }>
 }

@@ -373,6 +373,17 @@ export function queryStatistics(db: Db, filter: Pick<RaidFilter, 'from' | 'to'> 
     )
     .all(...time.params) as StatBucket[]
 
+  // 折线要按角色切换，所以多取一维：月 × 角色。同一段 scope、同一段 substr，口径不会分叉
+  const byMonthByCharacter = db
+    .prepare(
+      `SELECT substr(r.started_at, 1, 7) AS label, c.name AS character, ${sumSql}
+       FROM raids r JOIN characters c ON c.id = r.character_id
+       ${scope}
+       GROUP BY label, c.name
+       ORDER BY label ASC, netTotal DESC`
+    )
+    .all(...time.params) as Array<StatBucket & { character: string }>
+
   return {
     overview: {
       ...overview,
@@ -380,6 +391,7 @@ export function queryStatistics(db: Db, filter: Pick<RaidFilter, 'from' | 'to'> 
     },
     byDungeon,
     byCharacter,
-    byMonth
+    byMonth,
+    byMonthByCharacter
   }
 }

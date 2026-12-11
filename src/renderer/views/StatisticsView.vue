@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import dayjs from 'dayjs'
 import { ElMessage } from 'element-plus'
 import type { RaidFilter, StatBucket, StatisticsData } from '@shared/types'
 import { isRangeReversed } from '@shared/date-range'
 import PageShell from '@renderer/components/PageShell.vue'
+import StatTrendChart from '@renderer/components/StatTrendChart.vue'
+import { rankRows, type RankMetric } from '@renderer/utils/stat-charts'
 
 /**
  * 统计页。
@@ -69,9 +71,41 @@ const overview = computed(
 
 const hasData = computed(() => overview.value.raidCount > 0)
 
-const maxDungeon = computed(() => maxAbs(data.value?.byDungeon ?? []))
 const maxCharacter = computed(() => maxAbs(data.value?.byCharacter ?? []))
-const maxMonth = computed(() => maxAbs(data.value?.byMonth ?? []))
+
+/** 折线看的是谁的走势：空串表示全部角色合计 */
+const trendCharacter = ref('')
+const trendCharacters = computed(() => (data.value?.byCharacter ?? []).map((item) => item.label))
+
+// 换区间后这个角色可能一场都没有：留着旧值会让下拉框显示空白、
+// 折线一路贴 0，看起来像「这个角色这几个月白干」，所以退回「全部角色」
+watch(trendCharacters, (names) => {
+  if (trendCharacter.value && !names.includes(trendCharacter.value)) {
+    trendCharacter.value = ''
+  }
+})
+
+/**
+ * 折线的点：X 轴永远用「有数据的月份」这一份清单，
+ * 这样切角色时轴不会缩，缺月补 0 而不是把线跳过去。
+ */
+const trendPoints = computed(() => {
+  const all = data.value?.byMonth ?? []
+  if (!trendCharacter.value) {
+    return all.map((item) => ({ label: item.label, value: item.netTotal }))
+  }
+  const rows = data.value?.byMonthByCharacter ?? []
+  const monthly = new Map(
+    rows.filter((row) => row.character === trendCharacter.value).map((row) => [row.label, row.netTotal])
+  )
+  return all.map((item) => ({ label: item.label, value: monthly.get(item.label) ?? 0 }))
+})
+
+/** 副本排行榜的两种读法：比谁赚得多，或比谁开得多 */
+const rankMetric = ref<RankMetric>('net')
+const dungeonRank = computed(() => rankRows(data.value?.byDungeon ?? [], rankMetric.value))
+const dungeonRows = computed(() => dungeonRank.value.rows)
+const dungeonMax = computed(() => dungeonRank.value.max)
 
 function maxAbs(buckets: StatBucket[]): number {
   return buckets.reduce((max, item) => Math.max(max, Math.abs(item.netTotal)), 0)
@@ -247,22 +281,49 @@ onUnmounted(() => {
         :image-size="96"
       />
 
-      <div v-else class="columns">
+      <section v-if="hasData" class="panel trend-panel">
+        <div class="panel-head">
+          <h3>月度趋势</h3>
+          <el-select v-model="trendCharacter" size="small" style="width: 132px">
+            <el-option label="全部角色" value="" />
+            <el-option v-for="name in trendCharacters" :key="name" :label="name" :value="name" />
+          </el-select>
+        </div>
+        <StatTrendChart :points="trendPoints" />
+      </section>
+
+      <div v-if="hasData" class="columns">
         <section class="panel">
-          <h3>按副本</h3>
+          <div class="panel-head">
+            <h3>按副本</h3>
+            <el-radio-group v-model="rankMetric" size="small">
+              <el-radio-button value="net">净额</el-radio-button>
+              <el-radio-button value="count">场次</el-radio-button>
+            </el-radio-group>
+          </div>
           <ul class="bars">
-            <li v-for="item in data?.byDungeon ?? []" :key="item.label">
+            <li v-for="item in dungeonRows" :key="item.label">
               <div class="bar-head">
                 <span class="bar-label" :title="item.label">{{ item.label }}</span>
-                <span class="bar-value" :class="item.netTotal >= 0 ? 'gain' : 'loss'">
-                  {{ money(item.netTotal) }}
+                <span
+                  class="bar-value"
+                  :class="rankMetric === 'net' && item.netTotal < 0 ? 'loss' : ''"
+                >
+                  {{ rankMetric === 'net' ? money(item.netTotal) : `${item.raidCount} 场` }}
                 </span>
               </div>
               <div class="bar-track">
                 <div
                   class="bar-fill"
-                  :class="item.netTotal >= 0 ? 'gain-bg' : 'loss-bg'"
-                  :style="{ width: barWidth(item.netTotal, maxDungeon) }"
+                  :class="
+                    rankMetric === 'count' ? 'count-bg' : item.netTotal >= 0 ? 'gain-bg' : 'loss-bg'
+                  "
+                  :style="{
+                    width: barWidth(
+                      rankMetric === 'net' ? item.netTotal : item.raidCount,
+                      dungeonMax
+                    )
+                  }"
                 />
               </div>
               <div class="bar-meta">
@@ -274,7 +335,9 @@ onUnmounted(() => {
         </section>
 
         <section class="panel">
-          <h3>按角色</h3>
+          <div class="panel-head">
+            <h3>角色对比</h3>
+          </div>
           <ul class="bars">
             <li
               v-for="item in data?.byCharacter ?? []"
@@ -307,28 +370,6 @@ onUnmounted(() => {
           </ul>
         </section>
       </div>
-
-      <section v-if="hasData" class="panel month-panel">
-        <h3>按月</h3>
-        <ul class="bars month-bars">
-          <li v-for="item in data?.byMonth ?? []" :key="item.label">
-            <div class="bar-head">
-              <span class="bar-label">{{ item.label }}</span>
-              <span class="bar-value" :class="item.netTotal >= 0 ? 'gain' : 'loss'">
-                {{ money(item.netTotal) }}
-              </span>
-            </div>
-            <div class="bar-track">
-              <div
-                class="bar-fill"
-                :class="item.netTotal >= 0 ? 'gain-bg' : 'loss-bg'"
-                :style="{ width: barWidth(item.netTotal, maxMonth) }"
-              />
-            </div>
-            <div class="bar-meta">{{ item.raidCount }} 场</div>
-          </li>
-        </ul>
-      </section>
     </div>
   </PageShell>
 </template>
@@ -417,6 +458,22 @@ onUnmounted(() => {
   font-weight: 600;
 }
 
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.panel-head h3 {
+  margin: 0;
+}
+
+.trend-panel .plot {
+  margin-top: 4px;
+}
+
 .bars {
   margin: 0;
   padding: 0;
@@ -474,15 +531,14 @@ onUnmounted(() => {
   background: var(--el-color-danger);
 }
 
+/* 场次条不用正负色：它不是钱，颜色只用来区分「这是另一种口径」 */
+.count-bg {
+  background: var(--el-color-primary-light-3);
+}
+
 .bar-meta {
   font-size: 12px;
   color: var(--el-text-color-secondary);
-}
-
-.month-bars {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-  gap: 12px 24px;
 }
 
 .gain {
