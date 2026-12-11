@@ -33,3 +33,8 @@
 - source_plan: none
   summary: E05-S2 备份、恢复与数据目录迁移（用户 2026-12-11 决定暂缓）
   evidence: 用户原话「备份工作暂时不做，先完成主线功能」；本仓库是单机单库、账本可随时重建，备份的边际价值低于悬浮球与口径一致性
+
+- source_plan: none
+  summary: 账本页「记一笔」以外的入口全部撤下（2026-12-11 用户要求「按钮仅保留记一笔」）
+  evidence: 合并 / 最近改账 / 导出三个按钮与拆分、查看两列一并从 LedgerView 删除，多选列随之取消；主进程的 merge / split / export IPC 与 export-format.ts 全部保留，恢复时只需在 .toolbar 加回按钮并在表格补回操作列。E05-S1 的 UI 部分因此回到未交付状态
+
