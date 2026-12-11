@@ -7,16 +7,16 @@
   evidence: 用户 2026-12-11 给出的推进队列里排在 E03-S2 之后，本次 build 只做 E03-S2
 
 - source_plan: none
-  summary: E04-S1 插件口径复算（排队，未开工）
-  evidence: 队列中的下一条 epic，与 E03-S2 无可复用代码，必须单独立项
+  summary: ~~E04-S1 插件口径复算~~（2026-12-11 作废：整条 E04 移除，见 PRD D-PRD-8）
+  evidence: 归档不可解、聊天补账不含他人明细，复算既无数据源也无对象
 
 - source_plan: none
-  summary: E04-S2 分账方案与每人应收（排队，未开工）
-  evidence: 依赖 E04-S1 的复算结果，未开工部分不能与 S1 合并成一个目标
+  summary: ~~E04-S2 分账方案与每人应收~~（2026-12-11 作废：同上）
+  evidence: 用户判定「账本只做本人收账，其他玩家收支全部忽略」，分账不在范围内
 
 - source_plan: none
-  summary: E04-S3 实发登记（排队，未开工）
-  evidence: 依赖 E04-S2 的应收列表，属独立可交付
+  summary: ~~E04-S3 实发登记~~（2026-12-11 作废：同上）
+  evidence: 实发登记的对象是其他玩家，同在移除范围
 
 - source_plan: none
   summary: E05-S1 导出当前筛选（排队，未开工）
