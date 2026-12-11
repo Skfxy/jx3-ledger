@@ -2,11 +2,15 @@ import { mkdirSync } from 'node:fs'
 import {
   parseAuctionStart,
   parseMoneyGain,
+  describeDungeon,
+  parseDungeonFromTreasure,
+  parseDungeonFromWound,
+  parseRaidName,
   parseSettlement,
   parseSubsidy,
   parseTrade
 } from '@main/services/chatlog-parse'
-import type { AuctionStart, Settlement, Subsidy, Trade } from '@main/services/chatlog-parse'
+import type { AuctionStart, DungeonRef, Settlement, Subsidy, Trade } from '@main/services/chatlog-parse'
 import { characterKeyOf, dbMtime, listChatDbs, readChatMaxTime, readChatRowsSince } from '@main/services/chatlog-reader'
 
 /**
@@ -35,6 +39,7 @@ export type ChatSignal =
   | { kind: 'money-gain'; characterKey: string; file: string; time: number; cents: number }
   | { kind: 'auction-start'; characterKey: string; file: string; time: number; auction: AuctionStart }
   | { kind: 'subsidy'; characterKey: string; file: string; time: number; subsidy: Subsidy }
+  | { kind: 'raid-name'; characterKey: string; file: string; time: number; dungeon: DungeonRef }
 
 export interface ChatlogWatcherOptions {
   onSignal: (signal: ChatSignal) => void
@@ -50,16 +55,6 @@ export interface ChatlogWatcherOptions {
 const DEFAULT_POLL_MS = 1500
 const DEFAULT_BACKFILL_MS = 3 * 24 * 60 * 60 * 1000
 const DEFAULT_PAGE_SIZE = 2000
-
-/**
- * 同一场结算的去重键。
- * 真机实测：476 场里只有 2 场被两个角色的库同时记录（同分钟、同数值），
- * 所以「总收入 + 人数 + 底薪 + 五分钟桶」足够，不必做模糊匹配。
- */
-export function settlementKey(settlement: Settlement, time: number): string {
-  const bucket = Math.floor(time / 300)
-  return `${settlement.totalGold}|${settlement.headCount}|${settlement.baseGold}|${bucket}`
-}
 
 export class ChatlogWatcher {
   private readonly pollMs: number
@@ -173,6 +168,18 @@ export class ChatlogWatcher {
       return
     }
 
+    // 副本名：追加金广播（房间）→ 受伤喊话（团队，最密集）→ 秘境宝箱（兜底）
+    let dungeon = parseDungeonFromWound(text)
+    if (!dungeon && text.includes('向团队里追加了')) {
+      const dungeonName = parseRaidName(text)
+      if (dungeonName) dungeon = describeDungeon(dungeonName)
+    }
+    if (!dungeon) dungeon = parseDungeonFromTreasure(text)
+    if (dungeon) {
+      push({ kind: 'raid-name', characterKey, file, time, dungeon })
+      return
+    }
+
     if (type === 'MSG_MONEY') {
       const cents = parseMoneyGain(text)
       if (cents !== null) {
@@ -216,4 +223,8 @@ export function collectSettlements(
 
 /** 角色层 key 的便捷再导出，调用方（store 层）常用 */
 export { characterKeyOf }
+
+
+
+
 

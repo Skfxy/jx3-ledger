@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
   GOLD_PER_BRICK,
+  describeDungeon,
   isWageGain,
   normalizeName,
   parseAuctionStart,
+  parseDungeonFromTreasure,
+  parseDungeonFromWound,
   parseGoldCost,
   parseMoneyGain,
   parseSettlement,
@@ -159,3 +162,39 @@ describe('normalizeName', () => {
     expect(normalizeName('很硬的盾')).toBe('很硬的盾')
   })
 })
+
+describe('副本名来源', () => {
+  it('团队受伤喊话带人数与难度', () => {
+    const ref = parseDungeonFromWound(
+      '[团队][方栀意·梦江南]：我在 25人英雄洛阳之战 被【阿史那承庆】击伤了'
+    )
+    expect(ref).toEqual({
+      name: '25人英雄洛阳之战',
+      base: '洛阳之战',
+      playerCount: 25,
+      difficulty: '英雄',
+      rank: 3
+    })
+  })
+
+  it('野外 / 同盟的受伤喊话不算副本', () => {
+    expect(parseDungeonFromWound('[团队][叶落时花]：我在 苍山洱海 被【鹦语四级】击伤了')).toBeNull()
+    expect(parseDungeonFromWound('[同盟][问心有愧]：我在 恶人谷 被【丁丁】击伤了')).toBeNull()
+  })
+
+  it('秘境宝箱只认副本，代币与箱子排掉', () => {
+    expect(parseDungeonFromTreasure('你获得：[秘境宝藏·普通洛阳之战]。')).toMatchObject({
+      name: '普通洛阳之战',
+      base: '洛阳之战',
+      difficulty: '普通',
+      rank: 1
+    })
+    expect(parseDungeonFromTreasure('你获得：[秘境宝藏·武林通鉴]。')).toBeNull()
+    expect(parseDungeonFromTreasure('你获得：[秘境宝藏·通关宝箱]。')).toBeNull()
+  })
+
+  it('describeDungeon 拆不出前缀时原样返回', () => {
+    expect(describeDungeon('洛阳之战')).toMatchObject({ base: '洛阳之战', difficulty: null })
+  })
+})
+

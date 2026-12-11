@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import Database from 'better-sqlite3'
 import { afterEach, describe, expect, it } from 'vitest'
-import { ChatlogWatcher, collectSettlements, settlementKey } from '@main/services/chatlog-watcher'
+import { ChatlogWatcher, collectSettlements } from '@main/services/chatlog-watcher'
 import type { ChatSignal } from '@main/services/chatlog-watcher'
 
 const SCHEMA = `
@@ -156,18 +156,7 @@ describe('ChatlogWatcher', () => {
   })
 })
 
-describe('settlementKey / collectSettlements', () => {
-  it('同场两队记录（五分钟内同数值）判为同一条', () => {
-    const settlement = {
-      totalGold: 705500,
-      subsidyGold: 12500,
-      payableGold: 693000,
-      headCount: 25,
-      baseGold: 27720
-    }
-    expect(settlementKey(settlement, 1000)).toBe(settlementKey(settlement, 1100))
-    expect(settlementKey(settlement, 1000)).not.toBe(settlementKey(settlement, 1000 + 400))
-  })
+describe('collectSettlements', () => {
 
   it('collectSettlements 能把历史场次一次读出来', () => {
     const { file } = makeDataDir()
@@ -189,4 +178,5 @@ describe('settlementKey / collectSettlements', () => {
     expect(settlements.map((item) => item.settlement.totalGold)).toEqual([100, 200])
   })
 })
+
 

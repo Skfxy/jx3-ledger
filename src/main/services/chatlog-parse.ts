@@ -155,6 +155,18 @@ export function parseSubsidy(text: string): Subsidy | null {
 }
 
 /**
+ * 从「追加金」广播里取副本名：
+ * `[房间][某人]：[某人]于 25人英雄洛阳之战 向团队里追加了[3000金]，请前往 25人英雄洛阳之战 …`
+ * 结算行本身不带副本名，这是聊天里最可靠的一处来源。
+ */
+export function parseRaidName(text: string): string | null {
+  const matched = /于\s*(.+?)\s*向团队里追加了/.exec(text)
+  if (!matched) return null
+  const name = matched[1].trim()
+  return name.length > 0 ? name : null
+}
+
+/**
  * 从 `[房间][喊话人]：…` 里取喊话人。
  * 未带频道前缀的文本返回 null —— 这是刻意的，成交/上架只认房间频道，
  * 免得把团队里随口一句「XX 花费…」也记成账。
@@ -173,4 +185,73 @@ export function normalizeName(raw: string): string {
   const withoutServer = raw.split('·')[0] ?? raw
   const at = withoutServer.indexOf('@')
   return (at >= 0 ? withoutServer.slice(0, at) : withoutServer).trim()
+}
+
+/** 副本引用：`25人英雄洛阳之战` 这种带人数/难度前缀的原始串，拆成可入库的字段 */
+export interface DungeonRef {
+  /** 库里存的展示名，带前缀时保留前缀：`25人英雄洛阳之战` */
+  name: string
+  /** 去掉人数/难度后的本名：`洛阳之战` */
+  base: string
+  playerCount: number | null
+  difficulty: string | null
+  /** 可信度：受伤喊话≈追加金 > 秘境宝箱 */
+  rank: number
+}
+
+const DUNGEON_PREFIX = /^(\d{1,2})人(英雄|普通|挑战|试炼)?\s*(.+)$/
+const DIFFICULTY_ONLY = /^(英雄|普通|挑战|试炼)(.+)$/
+/** `[秘境宝藏·…]` 里不是副本的条目 */
+const NOT_A_DUNGEON = ['武林通鉴', '通关宝箱', '装备', '材料']
+
+/** 把副本名拆成「人数 / 难度 / 本名」；`秘境宝藏·武林通鉴` 这类非副本要先排掉 */
+export function describeDungeon(raw: string): DungeonRef {
+  const name = raw.trim()
+  const withCount = DUNGEON_PREFIX.exec(name)
+  if (withCount) {
+    return {
+      name,
+      base: withCount[3].trim(),
+      playerCount: Number(withCount[1]),
+      difficulty: withCount[2] ?? null,
+      rank: 3
+    }
+  }
+  const withDifficulty = DIFFICULTY_ONLY.exec(name)
+  if (withDifficulty) {
+    return {
+      name,
+      base: withDifficulty[2].trim(),
+      playerCount: null,
+      difficulty: withDifficulty[1],
+      rank: 2
+    }
+  }
+  return { name, base: name, playerCount: null, difficulty: null, rank: 1 }
+}
+
+/**
+ * 团队受伤喊话：`[团队][某人·梦江南]：我在 25人英雄洛阳之战 被【阿史那承庆】击伤了`
+ * 这是聊天里最密集的副本名来源（每场必有几次），且自带你进的人数与难度。
+ * 只认「N人…」前缀，`我在 苍山洱海 被…`（野外/同盟）会被排掉。
+ */
+export function parseDungeonFromWound(text: string): DungeonRef | null {
+  const matched = /^\[团队\]\[[^\]]+\][：:]\s*我在\s*(.+?)\s*被【/.exec(text)
+  if (!matched) return null
+  const raw = matched[1].trim()
+  if (!/^\d{1,2}人/.test(raw)) return null
+  return describeDungeon(raw)
+}
+
+/**
+ * 秘境宝箱：`你获得：[秘境宝藏·普通洛阳之战]。` / `[秘境宝藏·洛阳之战]`
+ * `武林通鉴`、`通关宝箱` 这类不是副本，直接排掉。
+ */
+export function parseDungeonFromTreasure(text: string): DungeonRef | null {
+  const matched = /\[秘境宝藏·([^\]]+)\]/.exec(text)
+  if (!matched) return null
+  const inner = matched[1].trim()
+  if (!inner || NOT_A_DUNGEON.some((word) => inner.includes(word))) return null
+  const described = describeDungeon(inner)
+  return { ...described, rank: 1 }
 }

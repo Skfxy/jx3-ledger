@@ -11,6 +11,8 @@ import {
 } from '@main/window'
 import { closeDatabase, getDatabaseHandle, initDatabase } from '@main/database/runtime'
 import { readConfig, summarize } from '@main/services/app-config'
+import { startChatlogIngest } from '@main/services/chatlog-runtime'
+import type { ChatlogIngestHandle } from '@main/services/chatlog-runtime'
 import { collector } from '@main/services/collector'
 import { locateMyData } from '@main/services/game-dir'
 import { startGamePolling, stopGamePolling } from '@main/services/game-process'
@@ -44,6 +46,9 @@ process.on('unhandledRejection', (reason) => {
 
 // 开机自启拉起的实例带 --hidden：窗口照建但不显示，托盘点开是秒开
 const startHidden = shouldStartHidden(process.argv)
+
+// 聊天记录补账的句柄：库没就绪时它也会起，信号自己跳过，等库好了自然开始记
+let chatlogIngest: ChatlogIngestHandle | null = null
 
 // 单实例：第二个实例启动时唤起已有窗口，而不是再开一个。
 // 注意这里必须真的 show——用户双击图标是他"要看见窗口"的唯一信号，
@@ -105,6 +110,14 @@ app.whenReady().then(() => {
     if (dataDir) {
       collector.start(dataDir, app.getPath('userData'))
 
+      // 聊天记录补账：结算广播一出现就结一场，收入按每人底薪记。
+      // 和归档监听是两条独立的路：归档读不出来时，账本仍然能长出数字。
+      chatlogIngest = startChatlogIngest({
+        dataDir,
+        getDb: () => getDatabaseHandle()?.db ?? null,
+        onLedgerChanged: () => notifyLedgerChanged()
+      })
+
       // 启动补偿：工具没开时打的副本，这次启动补回来。
       // 异步、限流，绝不挡首屏——补偿的价值是"最终补上"，不是"立刻补上"。
       if (dbStatus.state === 'ready') {
@@ -134,6 +147,8 @@ app.on('will-quit', () => {
   stopGamePolling()
   destroyTray()
   collector.stop()
+  chatlogIngest?.stop()
+  chatlogIngest = null
   closeDatabase()
 })
 
