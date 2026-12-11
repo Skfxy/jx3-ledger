@@ -3,15 +3,16 @@ title: 'E05-S3 悬浮球'
 type: feature
 ticket: 'epic-05-export-backup-floating'
 created: '2026-12-11'
-status: draft
+status: built
 baseline_revision: 'eaa4b69'
 route: 'full'
 route_source: 'auto'
 risk: 'medium'
-review: ''
-review_source: ''
+review: 'quick'
+review_source: 'self'
 lenses_ran: []
-review_loop_iteration: 0
+review_loop_iteration: 1
+review_note: '本宿主无可派发的评审子 agent（create_agent 仅 OrganizerAgent），按 step-04 降级自评'
 context:
   - doc/requirements.md
   - doc/architecture.md
@@ -70,16 +71,16 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `src/shared/types.ts` -- 加 `FloatBallConfig { enabled, x, y }` 与 `AppConfig.ui?` -- 位置与开关是用户级设置
-- [ ] `src/main/services/app-config.ts` -- `normalizeConfig` 解析 `ui.floatBall`（越界值退回默认）；`setGameDir` / `clearGameDir` 改为基于现有配置展开 -- 别让改游戏目录把球的位置抹了
-- [ ] `src/main/services/float-ball.ts` -- 创建 / 销毁球窗口、拖动落盘、单击切换、右键菜单、越界回位 -- 一个文件管完球的全部生命周期
-- [ ] `src/shared/ipc-channels.ts` + `src/main/ipc/window.ts` -- `FLOATBALL_GET` / `FLOATBALL_SET_ENABLED` / `FLOATBALL_MOVE` / `FLOATBALL_CLICK` / `FLOATBALL_MENU` -- 渲染层只说意图
-- [ ] `src/preload/index.ts` -- 暴露 `floatBall` 分组 -- 与其他分组同风格
-- [ ] `src/renderer/views/FloatBallView.vue` -- 56×56 球：拖动预览、松手提交、单击切换、右键弹菜单 -- 视觉与交互
-- [ ] `src/renderer/router/index.ts` -- 加 `/float-ball` 隐藏路由 -- 复用同一个 index.html
-- [ ] `src/renderer/views/SettingsView.vue` -- 「启动与托盘」下加悬浮球开关 + 快捷键说明 -- 用户入口与降级说明
-- [ ] `src/main/index.ts` -- 注册全局快捷键 `Ctrl+Alt+J` 显示 / 隐藏主窗口 -- 全屏不可见时的降级入口
-- [ ] `tests/float-ball.test.ts` -- 位置换算与越界钳制的纯函数测试 + 配置字段保留 -- 矩阵 7 行都要有落点
+- [x] `src/shared/types.ts` -- 加 `FloatBallConfig { enabled, x, y }` 与 `AppConfig.ui?` -- 位置与开关是用户级设置
+- [x] `src/main/services/app-config.ts` -- `normalizeConfig` 解析 `ui.floatBall`（越界值退回默认）；`setGameDir` / `clearGameDir` 改为基于现有配置展开 -- 别让改游戏目录把球的位置抹了
+- [x] `src/main/services/float-ball.ts` -- 创建 / 销毁球窗口、拖动落盘、单击切换、右键菜单、越界回位 -- 一个文件管完球的全部生命周期
+- [x] `src/shared/ipc-channels.ts` + `src/main/ipc/window.ts` -- `FLOATBALL_GET` / `FLOATBALL_SET_ENABLED` / `FLOATBALL_MOVE` / `FLOATBALL_CLICK` / `FLOATBALL_MENU` -- 渲染层只说意图
+- [x] `src/preload/index.ts` -- 暴露 `floatBall` 分组 -- 与其他分组同风格
+- [x] `src/renderer/views/FloatBallView.vue` -- 56×56 球：拖动预览、松手提交、单击切换、右键弹菜单 -- 视觉与交互
+- [x] `src/renderer/router/index.ts` -- 加 `/float-ball` 隐藏路由 -- 复用同一个 index.html
+- [x] `src/renderer/views/SettingsView.vue` -- 「启动与托盘」下加悬浮球开关 + 快捷键说明 -- 用户入口与降级说明
+- [x] `src/main/index.ts` -- 注册全局快捷键 `Ctrl+Alt+J` 显示 / 隐藏主窗口 -- 全屏不可见时的降级入口
+- [x] `tests/float-ball.test.ts` -- 位置换算与越界钳制的纯函数测试 + 配置字段保留 -- 矩阵 7 行都要有落点
 
 **Acceptance Criteria:**
 - FR-07: WHEN 用户单击悬浮球，the system shall 显示或隐藏主窗口，且游戏窗口仍保持前台。
@@ -90,9 +91,24 @@ context:
 
 ## Implementation Notes
 
+- `FloatBallView.vue` 的透明底没有用 scoped 样式去写 `html, body`：scoped 到不了根元素，写成全局又会把主窗口一起搞透明（两个窗口共用同一个 `index.html`）。改为进路由时用 JS 改一次 `documentElement/body` 的背景与 `margin`，离开时还原。
+- `App.vue` 按路由名分流：`float-ball` 只渲染 `<router-view />`，其余仍走 `AppLayout`。不做这一步，球窗口会带着侧边栏和标题栏一起显示。
+- 拖动松手后才发一次 `FLOATBALL_MOVE`，每帧只改 `transform`；位移阈值 4px 判单击，避免手抖弹窗。主进程对 `dx/dy` 做 `Number.isFinite` 校验，坏值直接返回当前状态而不移动。
+- 全局快捷键注册失败（被占）只 `console.warn`，不弹窗：这是降级，不是错误。`will-quit` 里 `globalShortcut.unregisterAll()` + `flushFloatBall()`。
+- `tests/float-ball.test.ts` 17 条：`clampToRect` 4 条（含屏比球小）、`clampToVisible` 4 条（副屏保留 / 拔屏回主屏 / 跨屏按球心归屏 / 空屏列表）、`defaultPosition` 2 条（含负坐标副屏）、配置读写 5 条、`setGameDir`/`clearGameDir` 不抹 `ui` 2 条。
+
 ## Plan Change Log
 
+- 新增 `src/renderer/App.vue` 改动（不在原 Code Map 里）：原文件通体 `<AppLayout />`，球窗口会继承整套外壳，必须加路由分流。属实现必然，不改变 Intent 与 AC。
+
 ## Review Triage Log
+
+| # | Severity | Finding | Action |
+|---|----------|---------|--------|
+| 1 | medium | 球窗口带侧边栏渲染（`App.vue` 全是 `AppLayout`） | fixed：`isFloatBall` 分流为裸 `<router-view />` |
+| 2 | medium | scoped 样式写 `html, body` 不生效；写全局会污染主窗口 | fixed：改为进路由时 JS 改根节点样式，卸载还原 |
+| 3 | low | `FLOATBALL_MOVE` 收到 `NaN` 会把窗口扔到屏外且点不回来 | fixed：主进程 `Number.isFinite` 校验后原样返回 |
+| 4 | low | 跨屏缝隙的期望写错（测例假设球留在原地，实现会吸到球心所在屏） | fixed：实现行为合理，改测例为「整球吸到那块屏」 |
 
 ## Design Notes
 

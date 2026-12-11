@@ -12,6 +12,7 @@ import type {
   ErrorReportInput,
   ExportRequest,
   ExportResult,
+  FloatBallState,
   GameDirInspection,
   LaunchSettings,
   LedgerRowData,
@@ -136,6 +137,20 @@ const api = {
     minimize: (): void => ipcRenderer.send(IPC.WINDOW_MINIMIZE),
     toggleMaximize: (): void => ipcRenderer.send(IPC.WINDOW_TOGGLE_MAXIMIZE),
     close: (): void => ipcRenderer.send(IPC.WINDOW_CLOSE)
+  },
+  floatBall: {
+    /** 取当前状态；启用时主进程会顺手把球建起来 */
+    get: (): Promise<FloatBallState> => ipcRenderer.invoke(IPC.FLOATBALL_GET),
+    /** 开 / 关悬浮球，立即生效 */
+    setEnabled: (enabled: boolean): Promise<FloatBallState> =>
+      ipcRenderer.invoke(IPC.FLOATBALL_SET_ENABLED, enabled),
+    /** 拖动位移（CSS px = DIP），主进程负责钳制与落盘 */
+    move: (dx: number, dy: number): Promise<FloatBallState> =>
+      ipcRenderer.invoke(IPC.FLOATBALL_MOVE, { dx, dy }),
+    /** 单击：显示 / 隐藏主窗口 */
+    click: (): void => ipcRenderer.send(IPC.FLOATBALL_CLICK),
+    /** 右键菜单 */
+    openMenu: (): void => ipcRenderer.send(IPC.FLOATBALL_MENU)
   },
   nav: {
     /**

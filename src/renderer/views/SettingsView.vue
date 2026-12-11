@@ -228,9 +228,41 @@ async function onLaunchToggle(value: string | number | boolean): Promise<void> {
   }
 }
 
+/**
+ * 悬浮球（E05-S3）：开关状态由主进程持有，这里只做展示与转发。
+ * 找不到球窗口时（比如窗口被系统关掉）主进程会重建，渲染层不用管。
+ */
+const floatBallLoading = ref(false)
+const floatBallEnabled = ref(false)
+
+async function loadFloatBall(): Promise<void> {
+  try {
+    const state = await window.electronAPI.floatBall.get()
+    floatBallEnabled.value = state.enabled
+  } catch {
+    // 读不到就当关着，不打扰用户
+  }
+}
+
+async function onFloatBallToggle(value: string | number | boolean): Promise<void> {
+  const enabled = Boolean(value)
+  floatBallLoading.value = true
+  try {
+    const state = await window.electronAPI.floatBall.setEnabled(enabled)
+    floatBallEnabled.value = state.enabled
+    ElMessage.success(state.enabled ? '悬浮球已显示' : '悬浮球已隐藏')
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : String(error))
+    await loadFloatBall()
+  } finally {
+    floatBallLoading.value = false
+  }
+}
+
 onMounted(() => {
   void loadLogInfo()
   void appStore.loadLaunchSettings()
+  void loadFloatBall()
 })
 </script>
 
@@ -377,6 +409,21 @@ onMounted(() => {
           :disabled="!appStore.launchSettings?.supported || launchLoading"
           :loading="launchLoading"
           @change="onLaunchToggle"
+        />
+      </div>
+
+      <div class="launch-row">
+        <div class="launch-text">
+          <span class="launch-label">桌面悬浮球</span>
+          <span class="note">
+            打在游戏边上，单击显示 / 隐藏账本，右键出菜单。快捷键 Ctrl + Alt + J 同样可叫出账本。
+          </span>
+        </div>
+        <el-switch
+          data-testid="float-ball-switch"
+          :model-value="floatBallEnabled"
+          :loading="floatBallLoading"
+          @change="onFloatBallToggle"
         />
       </div>
     </section>

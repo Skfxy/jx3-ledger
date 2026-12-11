@@ -149,6 +149,31 @@ export interface AppConfig {
   version: number
   /** 唯一的游戏目录；未配置为 null */
   gameDir: GameDir | null
+  /** 界面相关的用户设置；缺失时用默认值，不影响老配置 */
+  ui?: UiConfig
+}
+
+/**
+ * 悬浮球位置与开关（E05-S3）。
+ *
+ * `x` / `y` 是 DIP（Electron 的窗口坐标单位），不是物理像素——
+ * 存物理像素在 150% 缩放下会漂。未设置过就是 undefined，由主进程算默认位置。
+ */
+export interface FloatBallConfig {
+  enabled: boolean
+  x?: number
+  y?: number
+}
+
+export interface UiConfig {
+  floatBall?: FloatBallConfig
+}
+
+/** 渲染层看到的悬浮球状态 */
+export interface FloatBallState {
+  enabled: boolean
+  x: number
+  y: number
 }
 
 /** 采集层需要的配置摘要，由主进程算好交给渲染层，渲染层不自己判"算不算已配置" */

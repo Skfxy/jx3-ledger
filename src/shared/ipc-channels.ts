@@ -79,6 +79,17 @@ export const IPC = {
   /** 窗口：关闭 */
   WINDOW_CLOSE: 'window:close',
 
+  /** 悬浮球：取状态（开关 + 位置） */
+  FLOATBALL_GET: 'float-ball:get',
+  /** 悬浮球：开 / 关，立即生效 */
+  FLOATBALL_SET_ENABLED: 'float-ball:set-enabled',
+  /** 悬浮球：拖动位移（DIP） */
+  FLOATBALL_MOVE: 'float-ball:move',
+  /** 悬浮球：单击 → 显示 / 隐藏主窗口 */
+  FLOATBALL_CLICK: 'float-ball:click',
+  /** 悬浮球：右键菜单 */
+  FLOATBALL_MENU: 'float-ball:menu',
+
   /** 导航：主进程要求渲染层跳到某个路由（托盘菜单用） */
   NAV_GO: 'nav:go'
 } as const

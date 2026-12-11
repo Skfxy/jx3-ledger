@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted } from 'vue'
+import { computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAppStore } from '@renderer/stores/app'
 import AppLayout from '@renderer/layouts/AppLayout.vue'
 
 const appStore = useAppStore()
 const router = useRouter()
+
+/** 悬浮球是独立小窗：不要侧边栏、不要标题栏，只留那颗球 */
+const isFloatBall = computed(() => router.currentRoute.value.name === 'float-ball')
 
 let unsubscribeNav: (() => void) | null = null
 
@@ -26,5 +29,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <AppLayout />
+  <router-view v-if="isFloatBall" />
+  <AppLayout v-else />
 </template>
+

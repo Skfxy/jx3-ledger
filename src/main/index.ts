@@ -1,7 +1,8 @@
-import { app, BrowserWindow } from 'electron'
+import { app, BrowserWindow, globalShortcut } from 'electron'
 import { join } from 'node:path'
 import { APP_ID } from '@shared/constants'
 import { registerIpc } from '@main/ipc'
+import { initFloatBall } from '@main/ipc/window'
 import { notifyLedgerChanged } from '@main/ipc/ledger'
 import {
   createMainWindow,
@@ -14,6 +15,7 @@ import { readConfig, summarize } from '@main/services/app-config'
 import { startChatlogIngest } from '@main/services/chatlog-runtime'
 import type { ChatlogIngestHandle } from '@main/services/chatlog-runtime'
 import { collector } from '@main/services/collector'
+import { flushFloatBall, toggleMainWindow } from '@main/services/float-ball'
 import { locateMyData } from '@main/services/game-dir'
 import { startGamePolling, stopGamePolling } from '@main/services/game-process'
 import { backfillArchives, setDatabaseProvider } from '@main/services/importer'
@@ -80,6 +82,18 @@ app.whenReady().then(() => {
     logError('tray', new Error('托盘创建失败，本次关窗将直接退出'))
   }
 
+  // 悬浮球：配置里开着才建；关着就什么都不做
+  initFloatBall()
+
+  // 全局快捷键：游戏全屏时也能把账本叫出来。
+  // 注册失败常见于被输入法或其他程序占用——降级成一句日志，不影响主流程。
+  const shortcutOk = globalShortcut.register('Control+Alt+J', () => {
+    toggleMainWindow()
+  })
+  if (!shortcutOk) {
+    console.warn('[shortcut] Ctrl+Alt+J 注册失败，可能已被其他程序占用')
+  }
+
   // 游戏进程轮询：只用来提示，不参与记账
   startGamePolling({
     onRunningChange: (running) => {
@@ -144,6 +158,8 @@ app.on('before-quit', () => {
 })
 
 app.on('will-quit', () => {
+  globalShortcut.unregisterAll()
+  flushFloatBall()
   stopGamePolling()
   destroyTray()
   collector.stop()

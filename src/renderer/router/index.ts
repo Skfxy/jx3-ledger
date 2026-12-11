@@ -48,6 +48,13 @@ const routes: RouteRecordRaw[] = [
     meta: { title: '游戏目录配置', hidden: true }
   },
   {
+    // 悬浮球是独立小窗，走同一个 index.html，只换路由
+    path: '/float-ball',
+    name: 'float-ball',
+    component: () => import('@renderer/views/FloatBallView.vue'),
+    meta: { title: '悬浮球', hidden: true }
+  },
+  {
     path: '/:pathMatch(.*)*',
     redirect: '/ledger'
   }

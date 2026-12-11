@@ -1,7 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
-import type { AppConfig, ConfigSummary, GameDir, SaveGameDirError } from '@shared/types'
+import type {
+  AppConfig,
+  ConfigSummary,
+  FloatBallConfig,
+  GameDir,
+  SaveGameDirError,
+  UiConfig
+} from '@shared/types'
 
 /**
  * 用户配置（config.json）的读写层。
@@ -27,6 +34,21 @@ export function configFilePath(baseDir: string): string {
 
 function emptyConfig(): AppConfig {
   return { version: CONFIG_VERSION, gameDir: null }
+}
+
+/** 界面设置：只认认识的字段，类型不对就当没设置过 */
+function normalizeUi(raw: unknown): UiConfig | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined
+  const record = raw as Record<string, unknown>
+  const ball = record.floatBall
+  if (typeof ball !== 'object' || ball === null) return undefined
+
+  const value = ball as Record<string, unknown>
+  const floatBall: FloatBallConfig = { enabled: value.enabled === true }
+  // 位置只在是有限数时保留；坏值交给主进程按默认位置算，不让球跑到 (NaN, NaN)
+  if (typeof value.x === 'number' && Number.isFinite(value.x)) floatBall.x = value.x
+  if (typeof value.y === 'number' && Number.isFinite(value.y)) floatBall.y = value.y
+  return { floatBall }
 }
 
 function normalizeDir(raw: unknown): GameDir | null {
@@ -68,19 +90,20 @@ function normalizeDir(raw: unknown): GameDir | null {
 export function normalizeConfig(parsed: unknown): AppConfig {
   if (typeof parsed !== 'object' || parsed === null) return emptyConfig()
   const record = parsed as Record<string, unknown>
+  const ui = normalizeUi(record.ui)
 
   const single = normalizeDir(record.gameDir)
-  if (single) return { version: CONFIG_VERSION, gameDir: single }
+  if (single) return { version: CONFIG_VERSION, gameDir: single, ui }
 
   const legacy = record.gameDirs
   if (Array.isArray(legacy)) {
     for (const item of legacy) {
       const dir = normalizeDir(item)
-      if (dir) return { version: CONFIG_VERSION, gameDir: dir }
+      if (dir) return { version: CONFIG_VERSION, gameDir: dir, ui }
     }
   }
 
-  return emptyConfig()
+  return { version: CONFIG_VERSION, gameDir: null, ui }
 }
 
 export function readConfig(baseDir: string): AppConfig {
@@ -150,22 +173,23 @@ export function setGameDir(
   if (root.length === 0) return { ok: false, error: 'INVALID_ARGUMENT' }
   if (!isAbsolute(root)) return { ok: false, error: 'NOT_ABSOLUTE_PATH' }
 
-  const current = readConfig(baseDir).gameDir
+  const current = readConfig(baseDir)
   const label =
     typeof input.label === 'string' && input.label.trim().length > 0
       ? input.label.trim()
-      : (current?.label ?? DEFAULT_GAME_DIR_LABEL)
+      : (current.gameDir?.label ?? DEFAULT_GAME_DIR_LABEL)
 
   const dir: GameDir = {
     // 覆盖时保住 id：将来有东西引用它（备份、日志）不会因为改路径断链
-    id: current?.id ?? randomUUID(),
+    id: current.gameDir?.id ?? randomUUID(),
     root,
     dataDir: input.dataDir,
     label,
     valid: input.valid ?? false,
     checkedAt: new Date().toISOString()
   }
-  const next: AppConfig = { version: CONFIG_VERSION, gameDir: dir }
+  // 展开现有配置：`ui` 这些跟游戏目录无关的设置不能被一次保存顺手抹掉
+  const next: AppConfig = { ...current, version: CONFIG_VERSION, gameDir: dir }
 
   try {
     writeConfig(baseDir, next)
@@ -177,9 +201,10 @@ export function setGameDir(
   return { ok: true, config: next }
 }
 
-/** 清空游戏目录配置。只动配置，历史账本一行不碰 */
+/** 清空游戏目录配置。只动配置，历史账本一行不碰，界面设置也留着 */
 export function clearGameDir(baseDir: string): GameDirWriteResult {
-  const next = emptyConfig()
+  const current = readConfig(baseDir)
+  const next: AppConfig = { ...current, version: CONFIG_VERSION, gameDir: null }
   try {
     writeConfig(baseDir, next)
   } catch (error) {
@@ -187,6 +212,19 @@ export function clearGameDir(baseDir: string): GameDirWriteResult {
     return { ok: false, error: 'WRITE_FAILED' }
   }
   return { ok: true, config: next }
+}
+
+/** 读悬浮球设置；没配过就是"关闭 + 位置未定" */
+export function readFloatBall(baseDir: string): FloatBallConfig {
+  return readConfig(baseDir).ui?.floatBall ?? { enabled: false }
+}
+
+/** 只改悬浮球这一段，其余设置原样保留 */
+export function writeFloatBall(baseDir: string, next: FloatBallConfig): FloatBallConfig {
+  const config = readConfig(baseDir)
+  const merged: AppConfig = { ...config, ui: { ...config.ui, floatBall: next } }
+  writeConfig(baseDir, merged)
+  return next
 }
 
 export function isConfigured(config: AppConfig): boolean {
