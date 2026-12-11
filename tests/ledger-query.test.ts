@@ -117,6 +117,30 @@ describe('queryRaids · 筛选', () => {
     expect(page.facets.dungeons).toContain('10人普通白帝江关')
   })
 
+  it('列表行带结束时间、备注与明细构成，供账本表直接展示', () => {
+    characterCache = new Map()
+    const db = makeDb()
+    const id = seedRaid(db, { income: 3000, expense: 800 })
+    db.db
+      .prepare(
+        `INSERT INTO raid_accounts (raid_id, record_key, character_name, direction, amount, kind, occurred_at)
+         VALUES (?, 'k1', '素霏', 'income', 2500, 'salary', '2026-12-07 22:00:00'),
+                (?, 'k2', '素霏', 'income', 500, 'subsidy', '2026-12-07 22:01:00'),
+                (?, 'k3', '素霏', 'expense', 800, 'trade', '2026-12-07 21:30:00')`
+      )
+      .run(id, id, id)
+    db.db
+      .prepare("UPDATE raids SET ended_at = '2026-12-07 22:10:00', note = '拍团总收入 9000 金 · 25 人' WHERE id = ?")
+      .run(id)
+
+    const row = queryRaids(db.db).rows[0]
+    expect(row.endedAt).toBe('2026-12-07 22:10:00')
+    expect(row.note).toContain('拍团总收入 9000 金')
+    expect(row.salary).toBe(2500)
+    expect(row.subsidy).toBe(500)
+    expect(row.trade).toBe(800)
+  })
+
   it('按来源筛：自动记录一条不剩', () => {
     characterCache = new Map()
     const db = makeDb()

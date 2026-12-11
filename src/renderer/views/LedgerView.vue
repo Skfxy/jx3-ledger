@@ -13,7 +13,7 @@ import type {
   RaidPage,
   RaidSortField
 } from '@shared/types'
-import { parseDungeonScale, SCALE_LABEL } from '@shared/dungeon-scale'
+import { parseDungeonScale } from '@shared/dungeon-scale'
 import PageShell from '@renderer/components/PageShell.vue'
 import SplitRaidDialog from '@renderer/components/SplitRaidDialog.vue'
 import RecentEditsDialog from '@renderer/components/RecentEditsDialog.vue'
@@ -165,6 +165,12 @@ function mockToRow(row: LedgerRow): LedgerRowData {
     expense: row.expense,
     net: row.net,
     startedAt: row.startedAt,
+    // 示例数据没有明细来源，按「全部是底薪 / 竞拍」呈现，胶囊只是用来试排布
+    endedAt: row.endedAt ?? row.startedAt,
+    note: row.note ?? '',
+    salary: row.income,
+    subsidy: 0,
+    trade: row.expense,
     status: row.status,
     source: row.source,
     includeInStats: row.status !== 'excluded'
@@ -328,7 +334,7 @@ function signed(value: number): string {
   return gold(value)
 }
 
-/** 「角色分类」用门派：心法到门派的映射本来就在本地图标表里，不新增字段 */
+/** 门派生出的角色分类已删：心法图标本身就是门派标识（用户 2026-12-11 定） */
 function schoolOf(row: LedgerRowData): string {
   return schoolOfXinfa(row.xinfa) || '未识别'
 }
@@ -337,25 +343,98 @@ function visualOf(row: LedgerRowData): ReturnType<typeof xinfaVisual> {
   return xinfaVisual(row.xinfa)
 }
 
-function sourceText(row: LedgerRowData): string {
-  return row.source === 'auto' ? '自动记账' : '手动记账'
+/** 列表按「结束时刻」展示：聊天补账的场次有结束时间，手记的退回开始时间 */
+function atOf(row: LedgerRowData): string {
+  return row.endedAt || row.startedAt
 }
 
-/** 门派色只做很淡的底和胶囊字色：色值统一用 CSS 混色压深，浅色门派也读得清 */
-function scaleLine(row: LedgerRowData): string {
-  return row.difficulty ? `${row.difficulty} · ${scaleText(row)}` : scaleText(row)
+function dateOf(row: LedgerRowData): string {
+  const at = dayjs(atOf(row))
+  // 跨年的老账只写 MM-DD 会分不清，只有当年才省掉年份
+  return at.year() === dayjs().year() ? at.format('MM-DD') : at.format('YYYY-MM-DD')
 }
 
-/** 副本名里已经写了「25人英雄」，再补一行同样的规格只是重复，白占一行高度 */
-function showScaleLine(row: LedgerRowData): boolean {
-  // 「其他」要说明不计入统计，这条不能省
-  if (row.scale === 'other') return true
-  // 未知就没什么可说的，写个「未知」只是噪音
-  if (row.scale === 'unknown') return false
-  const name = row.dungeon
-  const countShown = name.includes(row.scale)
-  const diffShown = !row.difficulty || name.includes(row.difficulty)
-  return !(countShown && diffShown)
+function timeOf(row: LedgerRowData): string {
+  return dayjs(atOf(row)).format('HH:mm')
+}
+
+/** 团队规模那行：人数是真实分配人数，比副本名里的前缀可信 */
+function teamLine(row: LedgerRowData): string {
+  const parts: string[] = []
+  if (row.playerCount > 0) parts.push(`${row.playerCount} 人`)
+  if (row.difficulty) parts.push(row.difficulty)
+  // 「其他」（5 人本）不计入统计，这句必须说，否则用户以为是 bug
+  if (row.scale === 'other') parts.push('不计入统计')
+  return parts.join(' · ')
+}
+
+/** 明细列的胶囊：钱是按什么名目进来的、花出去的 */
+interface BreakdownChip {
+  kind: string
+  label: string
+  amount: string
+  direction: 'in' | 'out'
+  clickable: boolean
+  title: string
+}
+
+function breakdownOf(row: LedgerRowData): BreakdownChip[] {
+  const chips: BreakdownChip[] = []
+  if (row.salary > 0) {
+    chips.push({
+      kind: 'salary',
+      label: '底薪',
+      amount: `+${gold(row.salary)}`,
+      direction: 'in',
+      clickable: false,
+      title: '每人底薪'
+    })
+  }
+  if (row.subsidy > 0) {
+    chips.push({
+      kind: 'subsidy',
+      label: '补贴',
+      amount: `+${gold(row.subsidy)}`,
+      direction: 'in',
+      clickable: false,
+      title: '这一场点到我的补贴'
+    })
+  }
+  if (row.trade > 0) {
+    chips.push({
+      kind: 'trade',
+      label: '竞拍',
+      amount: `−${gold(row.trade)}`,
+      direction: 'out',
+      clickable: row.expense > 0,
+      title: '点开看这笔钱买到了什么'
+    })
+  }
+  // 手工改过总额时，明细之和会与收入/支出对不上；补一条「其他」，
+  // 免得用户把胶囊加一遍发现差钱，却不知道差在哪
+  const extraIncome = Math.round(row.income - row.salary - row.subsidy)
+  if (extraIncome > 0) {
+    chips.push({
+      kind: 'income-other',
+      label: '其他',
+      amount: `+${gold(extraIncome)}`,
+      direction: 'in',
+      clickable: false,
+      title: '手工补记或调整的收入'
+    })
+  }
+  const extraExpense = Math.round(row.expense - row.trade)
+  if (extraExpense > 0) {
+    chips.push({
+      kind: 'expense-other',
+      label: '其他',
+      amount: `−${gold(extraExpense)}`,
+      direction: 'out',
+      clickable: false,
+      title: '手工补记或调整的支出'
+    })
+  }
+  return chips
 }
 
 function rowClass(payload: { row: LedgerRowData }): string {
@@ -366,11 +445,7 @@ function rowClass(payload: { row: LedgerRowData }): string {
   return classes.join(' ')
 }
 
-/** 规格标签：只有「其他」需要额外说明不计入，未知按算 */
-function scaleText(row: LedgerRowData): string {
-  return row.scale === 'other' ? `${SCALE_LABEL.other} · 不计入` : SCALE_LABEL[row.scale]
-}
-
+/** 「其他」（5 人本）会被排除在统计外，用警示色提醒一句，别让用户以为是 bug */
 function isOtherScale(row: LedgerRowData): boolean {
   return row.scale === 'other'
 }
@@ -534,8 +609,8 @@ const splitLabel = computed(() => {
 function summaryMethod(payload: { columns: Array<{ property?: string; label?: string }> }): string[] {
   const sums: string[] = []
   payload.columns.forEach((column, index) => {
-    // 复选框列只有 36px，四个字塞进去会竖排，所以标签放到「角色与日期」那一列
-    if (column.label === '角色与日期') {
+    // 复选框列只有 36px，四个字塞进去会竖排，所以标签放到「日期」那一列
+    if (column.label === '日期') {
       sums[index] = '本页合计'
       return
     }
@@ -571,7 +646,7 @@ function goSetup(): void {
 <template>
   <PageShell
     title="账本"
-    description="每场副本一条记录：角色、心法、副本、收入、花费、净额、日期。支持筛选、手动修正与手动追加。"
+    description="每场副本一条记录：日期、角色、副本、收入、支出、净额，以及钱是按什么名目进来的。支持筛选、手动修正与手动追加。"
     requirement="FR-03-2 / FR-03-3 / FR-03-4 / FR-04"
   >
     <div class="ledger">
@@ -766,7 +841,17 @@ function goSetup(): void {
           </template>
         </el-table-column>
 
-        <el-table-column prop="character" label="角色与日期" min-width="216" sortable="custom">
+        <!-- 列序按「哪天 → 谁 → 打了什么 → 多少钱 → 钱怎么来的」走 -->
+        <el-table-column prop="endedAt" label="日期" width="84" sortable="custom">
+          <template #default="{ row }">
+            <div class="date-cell">
+              <span class="date-main mono">{{ dateOf(row) }}</span>
+              <span class="date-sub mono">{{ timeOf(row) }}</span>
+            </div>
+          </template>
+        </el-table-column>
+
+        <el-table-column prop="character" label="角色" min-width="140" sortable="custom">
           <template #default="{ row }">
             <div class="character">
               <img
@@ -785,32 +870,35 @@ function goSetup(): void {
                 {{ visualOf(row).short }}
               </span>
               <div class="character-text">
-                <span class="character-name">{{ row.character }}</span>
-                <span class="character-sub">
-                  {{ row.server }} ·
-                  <span class="mono">{{ dayjs(row.startedAt).format('MM-DD HH:mm') }}</span>
+                <!-- 来源与排除状态并进角色这一格：它们描述的就是「这条账怎么来的」，
+                     单独占一列 100px 在 1280 宽的窗口里会把备注和操作挤出去 -->
+                <span class="character-name">
+                  {{ row.character }}
+                  <span v-if="row.status === 'excluded'" class="mini-tag danger">已排除</span>
+                  <span v-else-if="row.source === 'manual'" class="mini-tag">手记</span>
                 </span>
+                <span class="character-sub">{{ row.server }}</span>
               </div>
             </div>
           </template>
         </el-table-column>
 
-        <el-table-column prop="dungeon" label="副本与团队" min-width="170" sortable="custom">
+        <el-table-column prop="dungeon" label="副本" min-width="140" sortable="custom">
           <template #default="{ row }">
             <div class="dungeon">
               <span class="dungeon-name" :title="row.dungeon">{{ row.dungeon }}</span>
             </div>
             <span
-              v-if="showScaleLine(row)"
+              v-if="teamLine(row)"
               class="dungeon-sub"
               :class="{ 'is-other': isOtherScale(row) }"
             >
-              {{ scaleLine(row) }}
+              {{ teamLine(row) }}
             </span>
           </template>
         </el-table-column>
 
-        <el-table-column prop="income" label="个人收入" width="104" align="right" sortable="custom">
+        <el-table-column prop="income" label="个人收入" width="94" align="right" sortable="custom">
           <template #default="{ row }">
             <div v-if="isEditing(row, 'income')" class="cell-editor">
               <el-input
@@ -843,7 +931,7 @@ function goSetup(): void {
         <el-table-column
           prop="expense"
           label="个人支出"
-          width="104"
+          width="94"
           align="right"
           sortable="custom"
         >
@@ -887,7 +975,7 @@ function goSetup(): void {
           </template>
         </el-table-column>
 
-        <el-table-column prop="net" label="净额" width="100" align="right" sortable="custom">
+        <el-table-column prop="net" label="净额" width="88" align="right" sortable="custom">
           <template #default="{ row }">
             <span class="mono net" :class="{ positive: row.net > 0, negative: row.net < 0 }">
               {{ signed(row.net) }}
@@ -895,16 +983,34 @@ function goSetup(): void {
           </template>
         </el-table-column>
 
-        <el-table-column label="账本状态" width="100" align="center">
+        <el-table-column label="明细" min-width="132">
           <template #default="{ row }">
-            <div class="source">
-              <span class="source-pill" :class="row.source">{{ sourceText(row) }}</span>
-              <span v-if="row.status === 'excluded'" class="excluded-tag">已排除</span>
+            <div v-if="breakdownOf(row).length > 0" class="chips">
+              <span
+                v-for="chip in breakdownOf(row)"
+                :key="chip.kind"
+                class="chip"
+                :class="[chip.direction, chip.clickable ? 'is-clickable' : '']"
+                :title="chip.title"
+                @click="chip.clickable ? toggleExpense(row) : undefined"
+              >
+                {{ chip.label }} {{ chip.amount }}
+              </span>
             </div>
+            <span v-else class="dim">—</span>
           </template>
         </el-table-column>
 
-        <el-table-column label="" width="64" align="center">
+        <el-table-column prop="note" label="备注" min-width="128">
+          <template #default="{ row }">
+            <el-tooltip v-if="row.note" :content="row.note" placement="top" :show-after="400">
+              <span class="note-cell">{{ row.note }}</span>
+            </el-tooltip>
+            <span v-else class="dim">—</span>
+          </template>
+        </el-table-column>
+
+        <el-table-column label="" width="48" align="center">
           <template #default="{ row }">
             <el-tooltip content="拆出明细成新场次" placement="top">
               <span>
@@ -1239,6 +1345,27 @@ function goSetup(): void {
 .character-name {
   font-size: 13px;
   color: var(--el-text-color-primary);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+/* 「已排除」「手记」这种一句话说明：只占名字后面一点点位置，不另起一列 */
+.mini-tag {
+  flex: none;
+  padding: 0 4px;
+  border-radius: 3px;
+  font-size: 10px;
+  line-height: 1.5;
+  font-weight: 500;
+  color: var(--el-text-color-secondary);
+  background: var(--el-fill-color-light);
+}
+
+.mini-tag.danger {
+  color: var(--el-color-danger);
+  background: var(--el-color-danger-light-9);
 }
 
 .character-sub {
@@ -1248,6 +1375,78 @@ function goSetup(): void {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* 日期两行：上面是哪天，下面是几点结束。列表扫起来先看天，再对时刻 */
+.date-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1.3;
+}
+
+.date-main {
+  font-size: 13px;
+  color: var(--el-text-color-primary);
+}
+
+.date-sub {
+  font-size: 11px;
+  color: var(--el-text-color-secondary);
+}
+
+/* 明细胶囊：一眼看出这笔钱是底薪、补贴还是自己拍的，颜色只分进/出两种 */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 1.6;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.chip.in {
+  background: var(--el-color-success-light-9);
+  color: var(--el-color-success);
+}
+
+.chip.out {
+  background: var(--el-color-danger-light-9);
+  color: var(--el-color-danger);
+}
+
+.chip.is-clickable {
+  cursor: pointer;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .chip.is-clickable:hover {
+    filter: brightness(0.96);
+  }
+}
+
+/* 备注是整场口径的原文，两行打住；完整内容走 tooltip */
+.note-cell {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--el-text-color-secondary);
+}
+
+.dim {
+  font-size: 12px;
+  color: var(--el-text-color-placeholder);
 }
 
 .dungeon {

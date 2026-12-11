@@ -311,6 +311,15 @@ export interface LedgerRowData {
   net: number
   /** ISO 8601 带本地偏移 */
   startedAt: string
+  /** ISO 8601 带本地偏移；聊天补账的场次才有结束时刻，手记的可能为空串 */
+  endedAt: string
+  /** 整场口径备注（拍团总收入 / 补贴 / 可用 / 人数），列表上直接展示 */
+  note: string
+  /** 收入构成：底薪 / 补贴（都属于收入侧，用来在明细列拆开看） */
+  salary: number
+  subsidy: number
+  /** 支出构成：竞拍成交 */
+  trade: number
   status: RaidStatus
   source: RaidSource
   /** `raids.include_in_stats`：这一场是否计入统计 */
@@ -320,6 +329,7 @@ export interface LedgerRowData {
 /** 可排序的列，白名单之外的一律按默认排序 */
 export type RaidSortField =
   | 'startedAt'
+  | 'endedAt'
   | 'character'
   | 'dungeon'
   | 'income'

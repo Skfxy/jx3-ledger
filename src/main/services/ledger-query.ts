@@ -25,12 +25,23 @@ type Db = Database.Database
 
 const SORT_COLUMNS: Record<RaidSortField, string> = {
   startedAt: 'datetime(r.started_at)',
+  endedAt: 'datetime(r.ended_at)',
   character: 'c.name',
   dungeon: 'r.dungeon_name',
   income: 'r.income_total',
   expense: 'r.expense_total',
   net: 'r.net_total'
 }
+
+/**
+ * 一行的明细构成：底薪 / 补贴 / 竞拍。
+ * 用三个按 kind 的关联子查询而不是再发一次「取这一页所有明细」，
+ * 因为 50 行的 extra query 在 IPC 上比 SQL 里三次索引查询贵得多。
+ */
+const KIND_BREAKDOWN_SQL = `
+  COALESCE((SELECT SUM(a.amount) FROM raid_accounts a WHERE a.raid_id = r.id AND a.kind = 'salary'), 0) AS salary,
+  COALESCE((SELECT SUM(a.amount) FROM raid_accounts a WHERE a.raid_id = r.id AND a.kind = 'subsidy'), 0) AS subsidy,
+  COALESCE((SELECT SUM(a.amount) FROM raid_accounts a WHERE a.raid_id = r.id AND a.kind = 'trade'), 0) AS trade`
 
 const DEFAULT_PAGE_SIZE = 50
 const MAX_PAGE_SIZE = 200
@@ -178,6 +189,9 @@ export function queryRaids(db: Db, input: RaidFilter = {}): RaidPage {
               r.expense_total AS expense,
               r.net_total AS net,
               r.started_at AS "startedAt",
+              COALESCE(r.ended_at, '') AS "endedAt",
+              COALESCE(r.note, '') AS note,
+              ${KIND_BREAKDOWN_SQL},
               r.status AS status,
               r.source AS source,
               r.include_in_stats AS "includeInStats"
@@ -250,6 +264,9 @@ export function listRaidsForExport(
               r.expense_total AS expense,
               r.net_total AS net,
               r.started_at AS "startedAt",
+              COALESCE(r.ended_at, '') AS "endedAt",
+              COALESCE(r.note, '') AS note,
+              ${KIND_BREAKDOWN_SQL},
               r.status AS status,
               r.source AS source,
               r.include_in_stats AS "includeInStats"

@@ -30,6 +30,10 @@ export interface LedgerRow {
   net: number
   /** ISO 时间 */
   startedAt: string
+  /** ISO 结束时间；没有就按开始时间算 */
+  endedAt?: string
+  /** 整场口径备注，真实账本里由聊天结算广播写进来 */
+  note?: string
   status: MockRaidStatus
   source: MockRaidSource
 }
@@ -79,7 +83,9 @@ export const MOCK_ROWS: LedgerRow[] = [
     income: 18600,
     expense: 3200,
     net: 15400,
-    startedAt: '2026-12-06T21:12:00+08:00',
+    startedAt: '2026-12-06T19:20:00+08:00',
+    endedAt: '2026-12-06T21:12:00+08:00',
+    note: '拍团总收入 733800 金 · 补贴 37000 金 · 可用 696800 金 · 25 人',
     status: 'confirmed',
     source: 'auto'
   },
@@ -111,7 +117,9 @@ export const MOCK_ROWS: LedgerRow[] = [
     income: 4200,
     expense: 900,
     net: 3300,
-    startedAt: '2026-12-05T22:40:00+08:00',
+    startedAt: '2026-12-05T22:10:00+08:00',
+    endedAt: '2026-12-05T22:40:00+08:00',
+    note: '拍团总收入 42000 金 · 补贴 0 金 · 可用 42000 金 · 10 人',
     status: 'confirmed',
     source: 'auto'
   },
@@ -144,6 +152,7 @@ export const MOCK_ROWS: LedgerRow[] = [
     expense: 4800,
     net: -1700,
     startedAt: '2026-12-03T20:55:00+08:00',
+    note: '拍团总收入 219200 金 · 补贴 15000 金 · 可用 204200 金 · 25 人',
     status: 'confirmed',
     source: 'auto'
   },
