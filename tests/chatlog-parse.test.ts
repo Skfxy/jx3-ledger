@@ -193,6 +193,14 @@ describe('副本名来源', () => {
     expect(parseDungeonFromTreasure('你获得：[秘境宝藏·通关宝箱]。')).toBeNull()
   })
 
+  it('「秘境宝藏碎片」写法同样能取到副本名', () => {
+    // 真机 12-08 那场：全团每人一条碎片，副本名就在碎片后面
+    expect(
+      parseDungeonFromTreasure('小哒凌·唯我独尊获得：[秘境宝藏碎片·英雄洛阳之战]。')
+    ).toMatchObject({ name: '英雄洛阳之战', base: '洛阳之战', difficulty: '英雄' })
+    expect(parseDungeonFromTreasure('某人获得：[秘境宝藏碎片·武林通鉴]。')).toBeNull()
+  })
+
   it('describeDungeon 拆不出前缀时原样返回', () => {
     expect(describeDungeon('洛阳之战')).toMatchObject({ base: '洛阳之战', difficulty: null })
   })

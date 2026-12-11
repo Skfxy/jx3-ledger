@@ -178,6 +178,33 @@ describe('同场重算', () => {
     expect(count.n).toBe(2)
   })
 
+  it('重算时沿用首条的副本名与开场时间，不退回「未知副本」', () => {
+    const handle = makeDb()
+    const ledger = makeLedger(handle)
+    // 第一轮：进本时的追加金广播给了副本名，开始时间比结算早两小时
+    ledger.handle({
+      kind: 'raid-name',
+      characterKey: KEY,
+      file: 'f',
+      time: 1796637460,
+      dungeon: describeDungeon('25人英雄洛阳之战')
+    })
+    const first = ledger.handle(settlementSignal(1796644660, HERO))
+    // 第二条结算：缓冲已在第一条结算时清空
+    const second = ledger.handle(
+      settlementSignal(1796644720, { ...HERO, subsidyGold: 137000, baseGold: 23872 })
+    )
+
+    expect(second.action).toBe('updated')
+    expect(second.raidId).toBe(first.raidId)
+    const raid = handle.db.prepare('SELECT dungeon_name, difficulty, started_at, ended_at FROM raids').get() as Record<string, unknown>
+    expect(raid.dungeon_name).toBe('25人英雄洛阳之战')
+    expect(raid.difficulty).toBe('英雄')
+    // 开场时间保留第一轮算出来的，不被第二条结算的结算时刻顶掉
+    expect(String(raid.started_at)).toBe(isoOf(1796637460))
+    expect(String(raid.ended_at)).toBe(isoOf(1796644720))
+  })
+
   it('人工定过金额的账不被覆盖', () => {
     const handle = makeDb()
     const ledger = makeLedger(handle)
@@ -244,6 +271,27 @@ describe('明细：补贴与竞拍支出', () => {
     expect(raid.income_total).toBe(27720)
     expect(raid.expense_total).toBe(2000)
     expect(raid.net_total).toBe(25720)
+  })
+
+  it('0 金的成交不入明细（分配五行石、白送散件只是频道噪音）', () => {
+    const handle = makeDb()
+    const ledger = makeLedger(handle)
+    for (const [index, gold] of [0, 0, 0, 300].entries()) {
+      ledger.handle({
+        kind: 'trade',
+        characterKey: KEY,
+        file: 'f',
+        time: 1796909100 + index,
+        trade: { buyer: NAME, item: '五行石（六级）', gold, rawCost: `${gold}金` }
+      })
+    }
+    ledger.handle(settlementSignal(1796909519, HERO))
+
+    const rows = handle.db
+      .prepare('SELECT amount, kind FROM raid_accounts WHERE kind = ?')
+      .all('trade') as Array<{ amount: number }>
+    expect(rows).toHaveLength(1)
+    expect(rows[0].amount).toBe(300)
   })
 })
 

@@ -95,6 +95,8 @@ export class ChatlogLedger {
 
       case 'trade': {
         const buffer = this.touch(signal.characterKey, signal.time)
+        // 0 金的成交（分配五行石、白送的散件）只是频道的噪音，记进来只会把明细撑爆
+        if (signal.trade.gold <= 0) return { action: 'skipped', reason: 'zero-gold' }
         buffer.expenses.push({
           buyer: signal.trade.buyer,
           item: signal.trade.item,
@@ -163,10 +165,18 @@ export class ChatlogLedger {
 
     const buffer = this.buffers.get(characterKey)
     const endedAt = isoOf(time)
-    const startedAt = isoOf(buffer?.startAt ?? time)
+    // 重算时缓冲已经被第一条结算清空了，这时必须沿用既有账上的副本名与开场时间，
+    // 否则同一场的第二条结算会把它覆盖成「未知副本」并把时长压成 0。
+    // 开场时间只许往前调（结算之后又来一条房间消息会开一个新缓冲，拿它当开场就晚了）。
+    const candidateStart = buffer ? isoOf(buffer.startAt ?? time) : isoOf(time)
+    const startedAt =
+      existing && existing.started_at < candidateStart ? existing.started_at : candidateStart
     const dungeonName =
-      buffer?.dungeon?.name ?? this.options.fallbackDungeonName ?? '未知副本（聊天记录）'
-    const difficulty = buffer?.dungeon?.difficulty ?? null
+      buffer?.dungeon?.name ??
+      existing?.dungeon_name ??
+      this.options.fallbackDungeonName ??
+      '未知副本（聊天记录）'
+    const difficulty = buffer?.dungeon?.difficulty ?? existing?.difficulty ?? null
     const includeInStats = settlement.headCount >= DEFAULT_MIN_RAID_SIZE ? 1 : 0
 
     let raidId: number
@@ -260,6 +270,7 @@ export class ChatlogLedger {
     // 2) 本角色拿到的补贴（补贴名单里点到我）
     for (const subsidy of buffer?.subsidies ?? []) {
       if (subsidy.character !== name) continue
+      if (subsidy.gold <= 0) continue
       insert.run(
         raidId,
         `chat:subsidy:${subsidy.time}`,
@@ -321,13 +332,13 @@ export function findReusableRaid(
   db: Db,
   time: number,
   headCount: number
-): { id: number; locked: number } | undefined {
+): { id: number; locked: number; dungeon_name: string; difficulty: string | null; started_at: string } | undefined {
   // 用字符串区间比较（'YYYY-MM-DD HH:mm:ss' 可直接字典序比较），避开 SQLite 的时区换算坑
   const from = isoOf(time - SETTLE_REUSE_WINDOW_SECONDS)
   const to = isoOf(time + SETTLE_REUSE_WINDOW_SECONDS)
   return db
     .prepare(
-      `SELECT id, totals_locked AS locked FROM raids
+      `SELECT id, totals_locked AS locked, dungeon_name, difficulty, started_at FROM raids
         WHERE source = 'auto'
           AND content_hash LIKE 'chat:%'
           AND ended_at BETWEEN ? AND ?
@@ -335,7 +346,9 @@ export function findReusableRaid(
         ORDER BY ended_at DESC
         LIMIT 1`
     )
-    .get(from, to, headCount - 1, headCount + 1) as { id: number; locked: number } | undefined
+    .get(from, to, headCount - 1, headCount + 1) as
+    | { id: number; locked: number; dungeon_name: string; difficulty: string | null; started_at: string }
+    | undefined
 }
 
 /** 备注里留整场口径，方便用户核对「底薪 × 人数」和「总收入」是否自洽 */

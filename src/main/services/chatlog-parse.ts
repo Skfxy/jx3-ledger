@@ -245,10 +245,12 @@ export function parseDungeonFromWound(text: string): DungeonRef | null {
 
 /**
  * 秘境宝箱：`你获得：[秘境宝藏·普通洛阳之战]。` / `[秘境宝藏·洛阳之战]`
+ * 还有第二种写法 `X获得：[秘境宝藏碎片·英雄洛阳之战]。`（全团每人都有一条碎片），
+ * 碎片后面那段同样是副本名，一起认。
  * `武林通鉴`、`通关宝箱` 这类不是副本，直接排掉。
  */
 export function parseDungeonFromTreasure(text: string): DungeonRef | null {
-  const matched = /\[秘境宝藏·([^\]]+)\]/.exec(text)
+  const matched = /\[秘境宝藏(?:碎片)?·([^\]]+)\]/.exec(text)
   if (!matched) return null
   const inner = matched[1].trim()
   if (!inner || NOT_A_DUNGEON.some((word) => inner.includes(word))) return null
