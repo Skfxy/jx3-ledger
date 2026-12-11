@@ -10,6 +10,8 @@ import type {
   EditResult,
   ErrorLogInfo,
   ErrorReportInput,
+  ExportRequest,
+  ExportResult,
   GameDirInspection,
   LaunchSettings,
   LedgerRowData,
@@ -68,6 +70,12 @@ const api = {
       ipcRenderer.invoke(IPC.LEDGER_QUERY, filter),
     /** 账本汇总（只算未排除的场次） */
     summary: (): Promise<LedgerSummary> => ipcRenderer.invoke(IPC.LEDGER_SUMMARY),
+    /**
+     * 导出当前筛选：CSV / Excel / 图片。
+     * 渲染层只传格式与筛选条件，存到哪由主进程的保存框决定（INV-11）。
+     */
+    exportLedger: (request: ExportRequest): Promise<ExportResult> =>
+      ipcRenderer.invoke(IPC.LEDGER_EXPORT, request),
     /**
      * 订阅"账本变了"。返回取消订阅函数——组件卸载必须调，否则热更新会叠加监听。
      * 只把回调透出去，不把 event 对象给渲染层。

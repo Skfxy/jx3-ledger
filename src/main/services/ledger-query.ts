@@ -211,6 +211,68 @@ export function queryRaids(db: Db, input: RaidFilter = {}): RaidPage {
   }
 }
 
+/**
+ * 导出用的取数：同一个筛选、同一个排序，但不分页（E05-S1）。
+ *
+ * 分页只该影响屏幕——导出永远是「这个筛选下的全部」。
+ * WHERE 与 ORDER BY 都来自上面那两个函数，所以「导出合计 = 列表合计」
+ * 不是靠两边各自算完再对，而是因为它们问的是同一句话。
+ */
+export function listRaidsForExport(
+  db: Db,
+  input: Omit<RaidFilter, 'page' | 'pageSize'> = {}
+): { rows: LedgerRowData[]; aggregates: RaidAggregates } {
+  const filter = input as RaidFilter
+  const where = buildWhere(filter)
+
+  const aggregates = db
+    .prepare(
+      `SELECT COUNT(*) AS "count",
+              COALESCE(SUM(r.income_total), 0) AS "incomeTotal",
+              COALESCE(SUM(r.expense_total), 0) AS "expenseTotal",
+              COALESCE(SUM(r.net_total), 0) AS "netTotal"
+       FROM raids r
+       JOIN characters c ON c.id = r.character_id
+       ${where.sql}`
+    )
+    .get(...where.params) as RaidAggregates
+
+  const rows = db
+    .prepare(
+      `SELECT r.id AS id,
+              c.name AS character,
+              c.server AS server,
+              COALESCE(c.school, '') AS xinfa,
+              r.dungeon_name AS dungeon,
+              COALESCE(r.difficulty, '') AS difficulty,
+              COALESCE(r.player_count, 0) AS "playerCount",
+              r.income_total AS income,
+              r.expense_total AS expense,
+              r.net_total AS net,
+              r.started_at AS "startedAt",
+              r.status AS status,
+              r.source AS source,
+              r.include_in_stats AS "includeInStats"
+       FROM raids r
+       JOIN characters c ON c.id = r.character_id
+       ${where.sql}
+       ${orderClause(filter)}`
+    )
+    .all(...where.params)
+    .map((row) => {
+      const record = row as Omit<LedgerRowData, 'includeInStats' | 'scale'> & {
+        includeInStats: number
+      }
+      return {
+        ...record,
+        includeInStats: record.includeInStats === 1,
+        scale: parseDungeonScale(record.dungeon)
+      }
+    })
+
+  return { rows, aggregates }
+}
+
 /** 下拉候选：库里出现过的角色与副本，不受当前筛选影响 */function readFacets(db: Db): RaidPage['facets'] {
   const characters = db
     .prepare(

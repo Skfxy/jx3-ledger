@@ -522,3 +522,27 @@ export interface StatisticsData {
    */
   byMonthByCharacter: Array<StatBucket & { character: string }>
 }
+
+/** 导出格式：CSV（带 BOM）/ Excel / 图片（当前列表的表头 + 明细 + 合计） */
+export type ExportFormat = 'csv' | 'xlsx' | 'png'
+
+/**
+ * 导出请求：范围 = 当前筛选与当前排序。
+ *
+ * 不带分页字段——分页只影响屏幕上显示几行，导出永远是「这个筛选下的全部」。
+ */
+export interface ExportRequest {
+  filter: Omit<RaidFilter, 'page' | 'pageSize'>
+  format: ExportFormat
+}
+
+export interface ExportResult {
+  ok: boolean
+  /** 写成功时的绝对路径；取消时不返回 */
+  path?: string
+  /** 用户在保存框里点了取消 */
+  cancelled?: boolean
+  /** 成功导出的行数，用来在界面回显「导了 N 条」 */
+  rowCount?: number
+  error?: string
+}

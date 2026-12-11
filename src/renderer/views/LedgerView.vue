@@ -5,6 +5,7 @@ import dayjs from 'dayjs'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { TableInstance } from 'element-plus'
 import type {
+  ExportFormat,
   LedgerRowData,
   RaidExpenseItem,
   RaidExpenses,
@@ -228,6 +229,50 @@ function resetFilters(): void {
   filter.stats = ''
   filter.range = null
   applyFilters()
+}
+
+/**
+ * 导出当前筛选（E05-S1）。
+ *
+ * 传的是 `buildFilter()` 去掉分页之后的条件：屏幕上是第几页不该影响导出，
+ * 导出永远是「这个筛选下的全部」。保存框、写盘都在主进程，这里只等结果。
+ */
+const exporting = ref(false)
+const canExport = computed(() => !showMock.value && result.value.total > 0)
+
+async function exportAs(format: string): Promise<void> {
+  if (exporting.value) return
+  // 分页只是屏幕上的事，导出前显式去掉这两个字段
+  const full = buildFilter()
+  const range: Omit<RaidFilter, 'page' | 'pageSize'> = {
+    keyword: full.keyword,
+    character: full.character,
+    dungeon: full.dungeon,
+    source: full.source,
+    stats: full.stats,
+    from: full.from,
+    to: full.to,
+    sortBy: full.sortBy,
+    sortOrder: full.sortOrder
+  }
+  exporting.value = true
+  try {
+    const done = await window.electronAPI.ledger.exportLedger({
+      filter: range,
+      format: format as ExportFormat
+    })
+    if (done.cancelled) return
+    if (!done.ok) {
+      ElMessage.warning(done.error ?? '导出失败')
+      return
+    }
+    ElMessage.success(`已导出 ${done.rowCount ?? 0} 条：${done.path ?? ''}`)
+  } catch (error) {
+    console.error('[ledger] 导出失败:', error)
+    ElMessage.error('导出失败，详情见日志')
+  } finally {
+    exporting.value = false
+  }
 }
 
 function onSortChange(payload: {
@@ -639,6 +684,25 @@ function goSetup(): void {
             </el-button>
           </span>
         </el-tooltip>
+
+        <el-dropdown trigger="click" :disabled="!canExport" @command="exportAs">
+          <el-button
+            size="small"
+            :loading="exporting"
+            :disabled="!canExport"
+            data-testid="export-button"
+          >
+            导出
+            <el-icon class="el-icon--right"><ArrowDown /></el-icon>
+          </el-button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item command="csv">CSV（WPS / Excel 可直接开）</el-dropdown-item>
+              <el-dropdown-item command="xlsx">Excel（.xlsx）</el-dropdown-item>
+              <el-dropdown-item command="png">图片（发群里）</el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
       </div>
 
       <div class="stats">

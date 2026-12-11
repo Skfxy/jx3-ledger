@@ -6,6 +6,8 @@ import type {
   CharacterSchoolResult,
   EditLogEntry,
   EditResult,
+  ExportRequest,
+  ExportResult,
   LedgerRowData,
   LedgerSummary,
   ManualRaidResult,
@@ -33,6 +35,7 @@ import {
   undoEdit
 } from '@main/services/ledger-edit'
 import { refreshTraySummary } from '@main/services/tray'
+import { exportLedger } from '@main/services/export-ledger'
 import {
   listUnconfirmedCharacters,
   setCharacterSchool
@@ -143,6 +146,17 @@ export function registerLedgerIpc(): void {
       console.error('[ledger] 查询失败:', error)
       return empty
     }
+  })
+
+  ipcMain.handle(IPC.LEDGER_EXPORT, async (_event, payload: unknown): Promise<ExportResult> => {
+    const request = (isPlainObject(payload) ? payload : {}) as Partial<ExportRequest>
+    const format = request.format
+    if (format !== 'csv' && format !== 'xlsx' && format !== 'png') {
+      return { ok: false, error: '不支持的导出格式' }
+    }
+    const filter = isPlainObject(request.filter) ? (request.filter as ExportRequest['filter']) : {}
+    // 导出可能写文件、也可能弹窗，失败原因原样带回渲染层，不在这里吞掉
+    return exportLedger(getDatabaseHandle()?.db ?? null, { format, filter })
   })
 
   ipcMain.handle(IPC.LEDGER_SUMMARY, (): LedgerSummary => {

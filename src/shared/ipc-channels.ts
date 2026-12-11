@@ -64,6 +64,9 @@ export const IPC = {
   /** 统计：总览 + 按副本 / 按角色 / 按月 */
   STATS_OVERVIEW: 'stats:overview',
 
+  /** 导出：把当前筛选与排序的结果写成 CSV / Excel / 图片 */
+  LEDGER_EXPORT: 'ledger:export',
+
   /** 日志：渲染层上报错误到主进程落盘 */
   LOG_REPORT: 'log:report',
   /** 日志：取日志目录与最近文件 */
