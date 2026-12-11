@@ -204,3 +204,94 @@ describe('queryStatistics', () => {
     expect(data.byMonth).toEqual([])
   })
 })
+
+describe('queryStatistics 区间', () => {
+  function seedTwoMonths(): Database.Database {
+    const db = makeDb().db
+    const su = addCharacter(db, '素霏')
+    addRaid(db, su, {
+      dungeon: '25人普通洛阳之战',
+      startedAt: '2026-12-09T21:47:14+08:00',
+      income: 3000,
+      expense: 1000
+    })
+    addRaid(db, su, {
+      dungeon: '25人英雄洛阳之战',
+      startedAt: '2026-11-20T20:00:00+08:00',
+      income: 5000,
+      expense: 0
+    })
+    return db
+  }
+
+  it('只统计区间内的场次，三组分组同步收窄', () => {
+    const db = seedTwoMonths()
+    const data = queryStatistics(db, {
+      from: '2026-12-01T00:00:00+08:00',
+      to: '2026-12-31T23:59:59+08:00'
+    })
+
+    expect(data.overview.raidCount).toBe(1)
+    expect(data.overview.incomeTotal).toBe(3000)
+    expect(data.overview.netTotal).toBe(2000)
+    expect(data.byDungeon.map((item) => item.label)).toEqual(['25人普通洛阳之战'])
+    expect(data.byCharacter[0]).toMatchObject({ label: '素霏', raidCount: 1 })
+    expect(data.byMonth.map((item) => item.label)).toEqual(['2026-12'])
+  })
+
+  it('区间边界那一秒算在区间内', () => {
+    const db = makeDb().db
+    const su = addCharacter(db, '素霏')
+    addRaid(db, su, {
+      dungeon: '25人普通洛阳之战',
+      startedAt: '2026-11-30T23:59:59+08:00',
+      income: 100
+    })
+
+    const data = queryStatistics(db, {
+      from: '2026-11-01T00:00:00+08:00',
+      to: '2026-11-30T23:59:59+08:00'
+    })
+    expect(data.overview.raidCount).toBe(1)
+  })
+
+  it('区间内没有场次时返回全零，不出现 NaN', () => {
+    const db = seedTwoMonths()
+    const data = queryStatistics(db, {
+      from: '2026-10-01T00:00:00+08:00',
+      to: '2026-10-31T23:59:59+08:00'
+    })
+
+    expect(data.overview).toMatchObject({
+      raidCount: 0,
+      incomeTotal: 0,
+      expenseTotal: 0,
+      netTotal: 0,
+      avgNet: 0,
+      firstAt: null,
+      lastAt: null
+    })
+    expect(data.byDungeon).toEqual([])
+    expect(data.byCharacter).toEqual([])
+    expect(data.byMonth).toEqual([])
+  })
+
+  it('区间内被排除的场次不计入合计', () => {
+    const db = makeDb().db
+    const su = addCharacter(db, '素霏')
+    addRaid(db, su, {
+      dungeon: '无量宫',
+      startedAt: '2026-12-03T20:00:00+08:00',
+      income: 900,
+      includeInStats: 0,
+      status: 'excluded'
+    })
+
+    const data = queryStatistics(db, {
+      from: '2026-12-01T00:00:00+08:00',
+      to: '2026-12-31T23:59:59+08:00'
+    })
+    expect(data.overview.raidCount).toBe(0)
+    expect(data.byCharacter).toEqual([])
+  })
+})

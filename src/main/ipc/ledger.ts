@@ -1,5 +1,6 @@
 import { ipcMain } from 'electron'
 import { IPC } from '@shared/ipc-channels'
+import { isRangeReversed } from '@shared/date-range'
 import type {
   CharacterRow,
   CharacterSchoolResult,
@@ -98,7 +99,7 @@ export function registerLedgerIpc(): void {
     }
   })
 
-  ipcMain.handle(IPC.STATS_OVERVIEW, (): StatisticsData => {
+  ipcMain.handle(IPC.STATS_OVERVIEW, (_event, filter: unknown): StatisticsData => {
     const empty: StatisticsData = {
       overview: {
         raidCount: 0,
@@ -116,7 +117,7 @@ export function registerLedgerIpc(): void {
     const db = getDatabaseHandle()?.db
     if (!db) return empty
     try {
-      return queryStatistics(db)
+      return queryStatistics(db, readRange(filter))
     } catch (error) {
       console.error('[stats] 读取统计失败:', error)
       return empty
@@ -276,6 +277,25 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+/**
+ * 统计区间：只认长度合理且能被解析成日期的字符串。
+ * 起止颠倒时整段作废——退回全区间，比给出一个空结果更像"没筛过"。
+ */
+function readRange(input: unknown): { from?: string; to?: string } {
+  if (!isPlainObject(input)) return {}
+
+  const pick = (key: 'from' | 'to'): string | undefined => {
+    const raw = input[key]
+    if (typeof raw !== 'string' || raw.length === 0 || raw.length > 40) return undefined
+    return Number.isNaN(Date.parse(raw)) ? undefined : raw
+  }
+
+  const from = pick('from')
+  const to = pick('to')
+  if (isRangeReversed(from, to)) return {}
+  return { from, to }
+}
+
 /** 主进程导入完成后通知界面刷新；窗口还没建好时静默跳过 */
 export function notifyLedgerChanged(): void {
   // 顺手刷新托盘 tooltip：它是"不打开窗口也能看见今天赚了多少"的唯一地方
@@ -285,3 +305,4 @@ export function notifyLedgerChanged(): void {
   if (!win || win.isDestroyed()) return
   win.webContents.send(IPC.LEDGER_CHANGED)
 }
+

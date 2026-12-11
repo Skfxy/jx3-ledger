@@ -66,16 +66,44 @@ const page = ref(1)
 const pageSize = ref(50)
 
 /**
- * 从角色页跳过来时带着 `?character=xxx`，落地就把筛选项填上。
+ * 从其他页面跳过来时，URL 里带着筛选条件（角色页带 `?character=`，
+ * 统计页还带 `?from=&to=&stats=included`），落地就把筛选项填上。
  * URL 是外部输入：只认字符串，数组 / 空值一律忽略，绝不原样塞进查询条件。
  */
-function applyRouteCharacter(): void {
-  const value = route.query.character
-  const name = typeof value === 'string' ? value.trim() : ''
-  if (!name || name === filter.character) return
-  filter.character = name
+function queryText(key: string): string {
+  const value = route.query[key]
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+/** 区间用 `YYYY-MM-DD` 喂给日期控件；ISO 时间串先转成日期再交给它 */
+function applyRouteQuery(): boolean {
+  let changed = false
+
+  const name = queryText('character')
+  if (name && name !== filter.character) {
+    filter.character = name
+    changed = true
+  }
+
+  const stats = queryText('stats')
+  if ((stats === 'included' || stats === 'excluded') && stats !== filter.stats) {
+    filter.stats = stats
+    changed = true
+  }
+
+  const from = queryText('from')
+  const to = queryText('to')
+  if (from && to && dayjs(from).isValid() && dayjs(to).isValid()) {
+    const range: [string, string] = [dayjs(from).format('YYYY-MM-DD'), dayjs(to).format('YYYY-MM-DD')]
+    if (!filter.range || filter.range[0] !== range[0] || filter.range[1] !== range[1]) {
+      filter.range = range
+      changed = true
+    }
+  }
+
+  if (!changed) return false
   page.value = 1
-  if (!showMock.value) void load()
+  return true
 }
 
 const selection = ref<LedgerRowData[]>([])
@@ -218,16 +246,19 @@ function onSortChange(payload: {
 }
 
 onMounted(() => {
-  applyRouteCharacter()
+  applyRouteQuery()
   void load()
   unsubscribe = window.electronAPI.ledger.onChanged(() => {
     if (!showMock.value) void load()
   })
 })
 
+// 同一页面内再点一次下钻（比如从统计页换了个角色）也要落筛选，所以监听整串 query
 watch(
-  () => route.query.character,
-  () => applyRouteCharacter()
+  () => route.query,
+  () => {
+    if (applyRouteQuery() && !showMock.value) void load()
+  }
 )
 
 onUnmounted(() => {
@@ -1379,4 +1410,3 @@ function goSetup(): void {
   color: var(--el-text-color-secondary);
 }
 </style>
-

@@ -113,8 +113,9 @@ const api = {
       ipcRenderer.invoke(IPC.CHARACTER_SCHOOL_SET, { characterId, school })
   },
   stats: {
-    /** 统计总览 + 按副本 / 按角色 / 按月 */
-    overview: (): Promise<StatisticsData> => ipcRenderer.invoke(IPC.STATS_OVERVIEW)
+    /** 统计总览 + 按副本 / 按角色 / 按月；`from`/`to` 与账本筛选同义 */
+    overview: (filter?: Pick<RaidFilter, 'from' | 'to'>): Promise<StatisticsData> =>
+      ipcRenderer.invoke(IPC.STATS_OVERVIEW, filter ?? {})
   },
   log: {
     /** 把一条错误交给主进程落盘，返回日志文件路径 */

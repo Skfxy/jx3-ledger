@@ -35,9 +35,38 @@ const SORT_COLUMNS: Record<RaidSortField, string> = {
 const DEFAULT_PAGE_SIZE = 50
 const MAX_PAGE_SIZE = 200
 
+/**
+ * 唯一口径：只算「计入统计且没被排除」的场次。
+ * 5 人本、标成 excluded 的都不进统计；账本的「计入统计」筛选与统计页共用这一句，
+ * 否则两边的合计早晚有一天会差几场，而且都不报错。
+ */
+const COUNTED_RAID_SQL = "r.include_in_stats = 1 AND r.status != 'excluded'"
+
 interface Where {
   sql: string
   params: unknown[]
+}
+
+/**
+ * 时间区间条件：账本筛选与统计页共用这一份。
+ *
+ * `started_at` 里混着 `+08:00` 与 `Z` 两种写法，必须先归一成 UTC 再比；
+ * 也绝不能改成截字符串比较——跨零点的场次会被算到别的月里。
+ */
+function timeWhere(filter: Pick<RaidFilter, 'from' | 'to'>): Where {
+  const parts: string[] = []
+  const params: unknown[] = []
+
+  if (filter.from) {
+    parts.push('datetime(r.started_at) >= datetime(?)')
+    params.push(filter.from)
+  }
+  if (filter.to) {
+    parts.push('datetime(r.started_at) <= datetime(?)')
+    params.push(filter.to)
+  }
+
+  return { sql: parts.join(' AND '), params }
 }
 
 /** 拼 WHERE；所有值都走占位符，只有片段的形态由这里决定 */
@@ -63,17 +92,14 @@ function buildWhere(filter: RaidFilter): Where {
     parts.push('r.source = ?')
     params.push(filter.source)
   }
-  if (filter.stats === 'included') parts.push("r.status != 'excluded'")
+  if (filter.stats === 'included') parts.push(COUNTED_RAID_SQL)
   if (filter.stats === 'excluded') parts.push("r.status = 'excluded'")
 
-  // started_at 里混着 `+08:00` 与 `Z` 两种写法，必须先归一成 UTC 再比
-  if (filter.from) {
-    parts.push('datetime(r.started_at) >= datetime(?)')
-    params.push(filter.from)
-  }
-  if (filter.to) {
-    parts.push('datetime(r.started_at) <= datetime(?)')
-    params.push(filter.to)
+  // 时间区间与统计页共用同一段表达式，两边数字才可能对得上
+  const time = timeWhere(filter)
+  if (time.sql) {
+    parts.push(time.sql)
+    params.push(...time.params)
   }
 
   return { sql: parts.length > 0 ? `WHERE ${parts.join(' AND ')}` : '', params }
@@ -248,13 +274,6 @@ export function listRaidExpenses(db: Db, raidId: number): RaidExpenses {
 
 // ---------------------------------------------------------------- 角色页 / 统计页
 
-/**
- * 两边共用的口径：只算「计入统计且没被排除」的场次。
- * 5 人本、手动改过 include_in_stats 的、标成 excluded 的，都不进统计，
- * 否则角色页的合计会和账本页的合计对不上。
- */
-const COUNTED_RAID_SQL = "r.include_in_stats = 1 AND r.status != 'excluded'"
-
 /** 角色档案 + 各自在账本里的成绩；一场都没有的角色也要出现 */
 export function queryCharacters(db: Db): CharacterRow[] {
   const rows = db
@@ -301,8 +320,12 @@ export function queryCharacters(db: Db): CharacterRow[] {
   }))
 }
 
-/** 统计页：总览 + 按副本 / 按角色 / 按月 */
-export function queryStatistics(db: Db): StatisticsData {
+/** 统计页：总览 + 按副本 / 按角色 / 按月；区间与账本共用 `timeWhere` */
+export function queryStatistics(db: Db, filter: Pick<RaidFilter, 'from' | 'to'> = {}): StatisticsData {
+  // 口径 + 区间：四条 SQL 全部挂同一段条件，少挂一条就会出现「合计对不上排行」
+  const time = timeWhere(filter)
+  const scope = `WHERE ${COUNTED_RAID_SQL}${time.sql ? ` AND ${time.sql}` : ''}`
+
   const overview = db
     .prepare(
       `SELECT COUNT(*) AS raidCount,
@@ -312,9 +335,9 @@ export function queryStatistics(db: Db): StatisticsData {
               MIN(r.started_at) AS firstAt,
               MAX(r.started_at) AS lastAt
        FROM raids r
-       WHERE ${COUNTED_RAID_SQL}`
+       ${scope}`
     )
-    .get() as Omit<StatisticsData['overview'], 'avgNet'> & { firstAt: string | null }
+    .get(...time.params) as Omit<StatisticsData['overview'], 'avgNet'> & { firstAt: string | null }
 
   const sumSql = `COUNT(*) AS raidCount,
                   COALESCE(SUM(r.income_total), 0) AS incomeTotal,
@@ -324,31 +347,31 @@ export function queryStatistics(db: Db): StatisticsData {
   const byDungeon = db
     .prepare(
       `SELECT r.dungeon_name AS label, ${sumSql}
-       FROM raids r WHERE ${COUNTED_RAID_SQL}
+       FROM raids r ${scope}
        GROUP BY r.dungeon_name
        ORDER BY netTotal DESC, raidCount DESC`
     )
-    .all() as StatBucket[]
+    .all(...time.params) as StatBucket[]
 
   const byCharacter = db
     .prepare(
       `SELECT c.name AS label, ${sumSql}
        FROM raids r JOIN characters c ON c.id = r.character_id
-       WHERE ${COUNTED_RAID_SQL}
+       ${scope}
        GROUP BY c.name
        ORDER BY netTotal DESC, raidCount DESC`
     )
-    .all() as StatBucket[]
+    .all(...time.params) as StatBucket[]
 
   // 月份直接截字符串前 7 位：started_at 里带本地偏移，转 UTC 会把月末几小时挪到上个月
   const byMonth = db
     .prepare(
       `SELECT substr(r.started_at, 1, 7) AS label, ${sumSql}
-       FROM raids r WHERE ${COUNTED_RAID_SQL}
+       FROM raids r ${scope}
        GROUP BY label
        ORDER BY label ASC`
     )
-    .all() as StatBucket[]
+    .all(...time.params) as StatBucket[]
 
   return {
     overview: {
