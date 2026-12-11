@@ -13,9 +13,9 @@ const ingotIcon = ICONS['../assets/currency/yuanbao.png']
 /**
  * 金额（金砖 / 元宝）。
  *
- * 一个金砖 = 10000 金，零头用元宝表示。图标在前、数字在后：金额列是右对齐的，
- * 数字落在最右边，不同行的位数才对得齐，扫一眼就能比大小。
- * 字号默认跟随父元素（金额列 17px、合计行 12px 各按自己的排版走）。
+ * 一个金砖 = 10000 金，零头用元宝表示，读作「12 金砖 8000 元宝」——
+ * 数字在前、图标在后，和玩家念的顺序一致。
+ * 字号默认跟随父元素（金额列 15px、合计行 12px 各按自己的排版走）。
  */
 const props = withDefaults(
   defineProps<{
@@ -33,13 +33,13 @@ const split = computed(() => splitGold(props.value, props.showPlus))
   <span class="gold" :class="`is-${size}`">
     <span v-if="split.sign" class="gold-sign">{{ split.sign }}</span>
     <span v-for="part in split.parts" :key="part.unit" class="gold-part">
+      <span class="gold-amount">{{ part.amount }}</span>
       <img
         class="gold-icon"
         :src="part.unit === 'brick' ? brickIcon : ingotIcon"
         :alt="part.unit === 'brick' ? '金砖' : '元宝'"
         :title="part.unit === 'brick' ? '一金砖 = 10000 金' : '零头按金算'"
       />
-      <span class="gold-amount">{{ part.amount }}</span>
     </span>
   </span>
 </template>
@@ -71,8 +71,8 @@ const split = computed(() => splitGold(props.value, props.showPlus))
 
 /* 图标的视觉重量要压过字号一点，否则金砖在深色数字旁看着像小方块 */
 .gold-icon {
-  width: 1.1em;
-  height: 1.1em;
+  width: 1.15em;
+  height: 1.15em;
   object-fit: contain;
   flex: none;
 }

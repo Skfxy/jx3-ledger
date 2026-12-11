@@ -1037,23 +1037,24 @@ function goSetup(): void {
   color: var(--el-text-color-secondary);
 }
 
-/* 来源列：低饱和的胶囊，够看清出处，又不跟金额抢注意力 */
+/* 来源列：细边小标签，不做实心胶囊——实心灰块在白底表格里像一块污渍，
+   描边能表达"这是个标签"又不抢金额的注意力 */
 .source-tag {
   display: inline-flex;
   align-items: center;
-  padding: 1px 7px;
-  border-radius: 999px;
+  padding: 0 5px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 5px;
   font-size: 11px;
-  line-height: 1.6;
+  line-height: 17px;
   white-space: nowrap;
   color: var(--el-text-color-secondary);
-  background: var(--el-fill-color-light);
 }
 
-/* 手记的那条是自己补的，给一点点暖色，扫一眼能分辨 */
+/* 手记的那条是自己补的，边和字换成暖色，扫一眼能分辨 */
 .source-tag.is-manual {
+  border-color: var(--el-color-warning-light-5);
   color: var(--el-color-warning-dark-2);
-  background: var(--el-color-warning-light-9);
 }
 
 .dim {
