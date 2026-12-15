@@ -1,17 +1,29 @@
 import { mkdirSync } from 'node:fs'
 import {
+  isRaidStart,
+  isSettleSignal,
   parseAuctionStart,
   parseMoneyGain,
-  describeDungeon,
+  parseDungeonFromAllocation,
+  parseDungeonFromVault,
   parseDungeonFromTreasure,
-  parseDungeonFromWound,
-  parseRaidName,
+  parseSelfPurchase,
   parseSettlement,
   parseSubsidy,
   parseTrade
 } from '@main/services/chatlog-parse'
-import type { AuctionStart, DungeonRef, Settlement, Subsidy, Trade } from '@main/services/chatlog-parse'
+import type {
+  AuctionStart,
+  DungeonRef,
+  SelfPurchase,
+  Settlement,
+  Subsidy,
+  Trade
+} from '@main/services/chatlog-parse'
+import { SelfIdentity } from '@main/services/chatlog-identity'
+import type { SelfName } from '@main/services/chatlog-identity'
 import { characterKeyOf, dbMtime, listChatDbs, readChatMaxTime, readChatRowsSince } from '@main/services/chatlog-reader'
+import type { ChatRow } from '@main/services/chatlog-reader'
 
 /**
  * 聊天记录监听。
@@ -23,7 +35,8 @@ import { characterKeyOf, dbMtime, listChatDbs, readChatMaxTime, readChatRowsSinc
  * 三条纪律：
  * 1. 只读。原库永远以只读方式打开，打不开就复制副本读副本。
  * 2. 只增量。每个文件一个游标（秒），只读 `time > 游标`。
- * 3. 只认房间频道。成交/上架必须带 `[房间][某人]：` 前缀，团队/好友里随口一句不算账。
+ * 3. 只认系统频道的第一人称消息。茗伊 2026-12-14 起把他人发言脱敏成 `*` / `……`，
+ *    他人频道已不可信；账只从 `你获得` / `你花费` / `分配模式` / `发工资` 这四类系统消息来。
  */
 
 /** 解析出的业务信号 */
@@ -40,6 +53,20 @@ export type ChatSignal =
   | { kind: 'auction-start'; characterKey: string; file: string; time: number; auction: AuctionStart }
   | { kind: 'subsidy'; characterKey: string; file: string; time: number; subsidy: Subsidy }
   | { kind: 'raid-name'; characterKey: string; file: string; time: number; dungeon: DungeonRef }
+  /** 进本：`目前队伍分配模式为：拍团分配。` —— 新一场的开始 */
+  | { kind: 'raid-start'; characterKey: string; file: string; time: number }
+  /** 结算信号（发工资提示 / 发起收入分配），随后的到账才收口 */
+  | { kind: 'settle-request'; characterKey: string; file: string; time: number }
+  /** 本角色实付：`你花费[1金砖]购买了[元元衣·霸刀]` */
+  | {
+      kind: 'self-purchase'
+      characterKey: string
+      file: string
+      time: number
+      purchase: SelfPurchase
+    }
+  /** 探测到当前登录的角色（首次或变更） */
+  | { kind: 'identity'; characterKey: string; file: string; time: number; self: SelfName }
 
 export interface ChatlogWatcherOptions {
   onSignal: (signal: ChatSignal) => void
@@ -68,6 +95,8 @@ export class ChatlogWatcher {
   private dataDir: string | null = null
 
   readonly stats = { polls: 0, files: 0, rows: 0, signals: 0 }
+  /** 本角色探测；每个角色 key 各自独立，换角色不会串 */
+  private readonly identity = new SelfIdentity()
 
   constructor(private readonly options: ChatlogWatcherOptions) {
     this.pollMs = options.pollMs ?? DEFAULT_POLL_MS
@@ -138,7 +167,7 @@ export class ChatlogWatcher {
       if (rows.length === 0) break
       for (const row of rows) {
         this.cursors.set(file, row.time)
-        this.emit(characterKey, file, row.time, row.type, row.text)
+        this.emit(characterKey, file, row)
         total += 1
       }
       this.stats.rows += rows.length
@@ -150,31 +179,50 @@ export class ChatlogWatcher {
     return total
   }
 
-  private emit(
-    characterKey: string,
-    file: string,
-    time: number,
-    type: string,
-    text: string
-  ): void {
+  private emit(characterKey: string, file: string, row: ChatRow): void {
     const push = (signal: ChatSignal): void => {
       this.stats.signals += 1
       this.options.onSignal(signal)
     }
+    // 库里的 text 带尾随换行（`你获得：1688800。\n`），不 trim 会让所有 `^…$` 正则全部落空
+    const text = (row.text ?? '').trim()
+    const { time, type } = row
 
+    // 先认人：后面所有「你…」的消息都归这位角色
+    const self = this.identity.observe(characterKey, row)
+    if (self) push({ kind: 'identity', characterKey, file, time, self })
+
+    if (isSettleSignal(text)) {
+      push({ kind: 'settle-request', characterKey, file, time })
+      return
+    }
+
+    if (isRaidStart(text)) {
+      push({ kind: 'raid-start', characterKey, file, time })
+      return
+    }
+
+    // 旧库（12-14 20:03 之前）的结算广播，新库已不可得
     const settlement = parseSettlement(text)
     if (settlement) {
       push({ kind: 'settlement', characterKey, file, time, settlement })
       return
     }
 
-    // 副本名：追加金广播（房间）→ 受伤喊话（团队，最密集）→ 秘境宝箱（兜底）
-    let dungeon = parseDungeonFromWound(text)
-    if (!dungeon && text.includes('向团队里追加了')) {
-      const dungeonName = parseRaidName(text)
-      if (dungeonName) dungeon = describeDungeon(dungeonName)
+    // 本角色实付：系统行「你花费…」，不依赖房间频道里别人的成交
+    if (type === 'MSG_SYS') {
+      const purchase = parseSelfPurchase(text)
+      if (purchase) {
+        push({ kind: 'self-purchase', characterKey, file, time, purchase })
+        return
+      }
     }
-    if (!dungeon) dungeon = parseDungeonFromTreasure(text)
+
+    // 副本名：自己的秘境宝藏 → 拍团箱子的三段式名 → 队内神兵玉匣分配；他人/全服广播一律不认
+    const dungeon =
+      parseDungeonFromTreasure(text) ??
+      parseDungeonFromVault(text) ??
+      parseDungeonFromAllocation(text)
     if (dungeon) {
       push({ kind: 'raid-name', characterKey, file, time, dungeon })
       return
@@ -223,6 +271,7 @@ export function collectSettlements(
 
 /** 角色层 key 的便捷再导出，调用方（store 层）常用 */
 export { characterKeyOf }
+
 
 
 

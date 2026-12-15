@@ -8,8 +8,11 @@ import { logError } from '@main/services/logger'
 /**
  * 聊天记录补账的装配层：把「监听器 + 入库器 + 角色档案」粘起来交给主进程。
  *
- * 角色名不靠猜：账号级的 `dungeon_stat.v3.db` 里有 `guid → name / server`，
- * 拿不到（用户没装茗伊角色统计）就退回用 guid 当名字，账照样能记，只是列表上不好看。
+ * 角色名不靠猜，两条来源按可信度排：
+ * 1. 聊天里的身份探测（`chatlog-identity`）——「你花费」和房间广播同秒配对，或者脱敏后
+ *    `talker` 里唯一还剩的真名。这是**当前登录的那个角色**，最准。
+ * 2. 账号级的 `dungeon_stat.v3.db`（`guid → name / server`）——同一个账号下所有角色都在里面，
+ *    分不清现在登的是谁，只作兜底。两条都拿不到就用 guid 当名字，账照样能记。
  */
 
 export interface ChatlogIngestOptions {
@@ -30,6 +33,8 @@ export interface ChatlogIngestHandle {
 export function startChatlogIngest(options: ChatlogIngestOptions): ChatlogIngestHandle {
   let index = new Map<string, ChatlogCharacter>()
   let loadedAt = 0
+  /** 聊天里探测到的"现在登录的是谁"，优先级高于账号级档案 */
+  const detected = new Map<string, ChatlogCharacter>()
 
   const loadCharacters = (): void => {
     const dbFile = presenceDbPath(options.dataDir)
@@ -45,6 +50,9 @@ export function startChatlogIngest(options: ChatlogIngestOptions): ChatlogIngest
   loadCharacters()
 
   const resolveCharacter = (characterKey: string): ChatlogCharacter | null => {
+    const detectedHit = detected.get(characterKey)
+    if (detectedHit) return detectedHit
+
     const guid = characterKey.split('@')[0] ?? characterKey
     const hit = index.get(guid)
     if (hit) return hit
@@ -67,6 +75,13 @@ export function startChatlogIngest(options: ChatlogIngestOptions): ChatlogIngest
     pollMs: options.pollMs,
     onSignal: (signal) => {
       try {
+        if (signal.kind === 'identity') {
+          detected.set(signal.characterKey, {
+            name: signal.self.name,
+            server: signal.self.server ?? '未知'
+          })
+          return
+        }
         const outcome = ledger.handle(signal)
         if (outcome.action !== 'skipped') options.onLedgerChanged()
       } catch (error) {

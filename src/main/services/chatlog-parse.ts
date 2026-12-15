@@ -1,26 +1,35 @@
 /**
  * 聊天记录解析（E02-S7 的数据源）。
  *
- * 结论来自真机实测：茗伊的 `chat_log/chatlog_*.v2.db` 是**明文 SQLite**，
- * 里面五类消息足以支撑一场副本的账：
+ * 结论来自真机实测：茗伊的 `chat_log/chatlog_*.v2.db` 是**明文 SQLite**。
  *
- * 1. 结算锚点（MSG_ROOM）
- *    `拍团目前总收入为：705500金，补贴总费用：12500金， 实际可用分配金额：693000金， 分配人数：25， 每人底薪：27720金。`
- *    —— 这条一出现，就代表这一场已经结算完，账可以闭合。
- * 2. 本角色到账（MSG_MONEY）`你获得：2772000。`，单位是「分」，除以 100 才是金。
- * 3. 成交（MSG_ROOM）`[房间][买家]：[买家]花费[2000金]购买了[朴磐囊]`
- * 4. 上架（MSG_ROOM）`[房间][喊话人]：[夕迟指环]开始拍卖`
- * 5. 补贴（MSG_ROOM）`本次分配确认：[熏儿]的补贴为[500金]。`
+ * 2026-12-14 20:03 起茗伊开始脱敏：他人 `talker` 变成 `……`，团队/房间里他人发言的
+ * 拍团内容被星号替代，`金团记录` 功能本身也移除了。所以现在只认**系统频道的第一人称消息**：
  *
- * 三个坑，写成代码时一并兜住：
- * - 金额写法有两种：`5000金` 与 `1金砖2000金`（金砖按 1000 金计）。
- * - `你获得：` 并不都是工资：拾取也用它，只是后面跟物品名而不是纯数字。
- * - 全服公告 `恭喜…“某人”以20万7264金高价夺得竞拍战利品[…]` **不是本场数据**，
- *   它是全服广播，拿它算场次收入会算出十几倍的假数字，所以这里刻意不解析它。
+ * 1. 场次开始（MSG_SYS）`目前队伍分配模式为：拍团分配。`
+ * 2. 结算信号（MSG_SYS）`离线和携带金钱即将达到上限的队友，将通过邮件发放工资。`
+ *    或 `分配者正发起收入分配…`
+ * 3. 本角色到账（MSG_MONEY）`你获得：1688800。`，单位「分」，÷100 才是金
+ * 4. 本角色实付（MSG_SYS）`你花费[1金砖]购买了[元元衣·霸刀]`
+ * 5. 副本名（MSG_ITEM）`你获得：[秘境宝藏·英雄洛阳之战]。` / `分配者将：[神兵玉匣·…·急]分配给…`
+ *
+ * 旧库兼容：12-14 20:03 之前的数据里还有团长广播的
+ * `拍团目前总收入为：…每人底薪：…`，`parseSettlement` 仍然认，收入取底薪。
+ *
+ * 三个坑：
+ * - 金额写法有三种：`3000金`、`1金砖`、`1金砖2000金`（1 金砖 = 10000 金）。
+ * - `你获得：` 并不都是工资：拾取是 `你获得：[物品] × 4`，纯数字才可能是到账。
+ * - 全服公告 `恭喜…以20万7264金高价夺得竞拍战利品[…]` **不是本场数据**，绝不解析。
  */
 
-/** 一块金砖折多少金（游戏内交易单位，实测写法 `1金砖2000金` = 3000 金） */
-export const GOLD_PER_BRICK = 1000
+/**
+ * 一块金砖折多少金。
+ *
+ * 2026-12-15 用真机数据校准：12-09 那场拍团总收入 150700 金，把当场所有 `花费[…]购买了[…]`
+ * 按 10000 求和正好逐分相等（按 1000 只有 69700）；11-30 与 12-02 的差额也恰好是当场的追加金。
+ * 旧值 1000 是错的，会把大额成交压低十倍。
+ */
+export const GOLD_PER_BRICK = 10000
 
 /** `1金 = 100 分`：MSG_MONEY 的整数单位 */
 export const CENTS_PER_GOLD = 100
@@ -256,4 +265,62 @@ export function parseDungeonFromTreasure(text: string): DungeonRef | null {
   if (!inner || NOT_A_DUNGEON.some((word) => inner.includes(word))) return null
   const described = describeDungeon(inner)
   return { ...described, rank: 1 }
+}
+
+/**
+ * 队内分配：`分配者将：[神兵玉匣·英雄洛阳之战·急]分配给只渔·乾坤一掷。`
+ * 只有 `神兵玉匣·<副本>·<品质>` 这一种结构带副本名，别的物品（五行石、戒指）不认。
+ */
+export function parseDungeonFromAllocation(text: string): DungeonRef | null {
+  const matched = /分配者将[：:]\s*\[([^\]]+)\]分配给/.exec(text)
+  if (!matched) return null
+  const parts = matched[1].split('·').map((part) => part.trim())
+  if (parts[0] !== '神兵玉匣' || parts.length < 2) return null
+  const inner = parts[1]
+  if (!inner || NOT_A_DUNGEON.some((word) => inner.includes(word))) return null
+  return { ...describeDungeon(inner), rank: 1 }
+}
+
+/** 场次开始：`目前队伍分配模式为：拍团分配。` */
+export function isRaidStart(text: string): boolean {
+  return /目前队伍分配模式为[：:]\s*拍团分配/.test(text)
+}
+
+/**
+ * 拍团箱子 `[神兵玉匣·英雄洛阳之战·急]` 里带副本名。
+ * 只认三段式：`神兵玉匣·元元腰带`（两段）是装备名，会把「元元腰带」当成副本，所以必须卡住。
+ * 脱敏后房间频道的内容会被星号替代，这条只对旧库有效。
+ */
+export function parseDungeonFromVault(text: string): DungeonRef | null {
+  const matched = /\[神兵玉匣·([^·\]]+)·[^·\]]+\]/.exec(text)
+  if (!matched) return null
+  const inner = matched[1].trim()
+  if (!inner || NOT_A_DUNGEON.some((word) => inner.includes(word))) return null
+  return { ...describeDungeon(inner), rank: 1 }
+}
+
+/**
+ * 结算信号（系统频道，脱敏不影响）：
+ * - `离线和携带金钱即将达到上限的队友，将通过邮件发放工资。`
+ * - `分配者正发起收入分配，不在相同场景者无法投票，倒计时结束后默认反对。`
+ */
+export function isSettleSignal(text: string): boolean {
+  return /将通过邮件发放工资/.test(text) || /发起收入分配/.test(text)
+}
+
+/** 本角色实付：`你花费[3000金]购买了[凌峦囊]（若侠士背包已满…` */
+export interface SelfPurchase {
+  item: string
+  /** 实付金额（金），金砖已折算 */
+  gold: number
+  /** 原始价格写法，排障用 */
+  rawCost: string
+}
+
+export function parseSelfPurchase(text: string): SelfPurchase | null {
+  const matched = /你花费\[([^\]]+)\]购买了\[([^\]]+)\]/.exec(text)
+  if (!matched) return null
+  const gold = parseGoldCost(matched[1])
+  if (gold === null) return null
+  return { item: matched[2].trim(), gold, rawCost: matched[1] }
 }

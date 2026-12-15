@@ -19,6 +19,7 @@
     "format": "prettier --write \"src/**/*.{ts,vue,css,json}\"",
     "test": "vitest run",
     "test:watch": "vitest",
+    "seed:chatlog": "node scripts/seed-chatlog.mjs",
     "icon": "node scripts/generate-icon.mjs"
   },
   "dependencies": {

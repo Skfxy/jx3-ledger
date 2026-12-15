@@ -9,14 +9,16 @@ import { ChatlogLedger, contentHashOf, isoOf } from '@main/services/chatlog-ledg
 import type { ChatSignal } from '@main/services/chatlog-watcher'
 
 /**
- * 入库口径的锚点：
- * 收入 = 每人底薪（不是拍团总收入），同场重算覆盖不新增，别人买的装备不进我的支出。
+ * 入库口径的锚点（2026-12-14 脱敏后）：
+ * 收入 = 结算信号之后第一条「你获得：N」的到账；支出 = 本角色的「你花费…」；
+ * 没到账的场次不建账；别人买的、别人拿的钱一律不进我的账。
  */
 
 const MIGRATIONS_DIR = resolve('src/main/database/migrations')
 const KEY = '432345564259376294@zhcn_hd'
 const NAME = '叶无念'
 const SERVER = '梦江南'
+const FILE = 'C:/fake/chatlog_beb1fc.v2.db'
 
 const tempDirs: string[] = []
 const handles: DatabaseHandle[] = []
@@ -47,333 +49,245 @@ function makeLedger(handle: DatabaseHandle): ChatlogLedger {
   })
 }
 
-function settlementSignal(
-  time: number,
-  settlement: {
-    totalGold: number
-    subsidyGold: number
-    payableGold: number
-    headCount: number
-    baseGold: number
-  }
-): ChatSignal {
+function raidStart(time: number): ChatSignal {
+  return { kind: 'raid-start', characterKey: KEY, file: FILE, time }
+}
+
+function raidName(time: number, name: string): ChatSignal {
+  return { kind: 'raid-name', characterKey: KEY, file: FILE, time, dungeon: describeDungeon(name) }
+}
+
+function settleRequest(time: number): ChatSignal {
+  return { kind: 'settle-request', characterKey: KEY, file: FILE, time }
+}
+
+function moneyGain(time: number, cents: number): ChatSignal {
+  return { kind: 'money-gain', characterKey: KEY, file: FILE, time, cents }
+}
+
+function purchase(time: number, item: string, gold: number): ChatSignal {
   return {
+    kind: 'self-purchase',
+    characterKey: KEY,
+    file: FILE,
+    time,
+    purchase: { item, gold, rawCost: `${gold}金` }
+  }
+}
+
+/** 12-14 那场的真实时间线（秒），收入 16888 金、支出 13100 金 */
+const T_START = 1797256028 // 2026-12-14 21:47:08
+const T_SETTLE = 1797260024 // 22:53:44
+const T_GAIN = 1797260054 // 22:54:14
+
+function playRealRaid(ledger: ChatlogLedger): void {
+  ledger.handle(raidStart(T_START))
+  ledger.handle(raidName(T_START + 60, '25人英雄洛阳之战'))
+  ledger.handle(purchase(T_START + 3793, '凌峦囊', 3000))
+  ledger.handle(purchase(T_START + 3808, '河清砂·暗器（破防）', 100))
+  ledger.handle(purchase(T_START + 3872, '元元衣·霸刀', 10000))
+  ledger.handle(settleRequest(T_SETTLE))
+  ledger.handle(moneyGain(T_GAIN, 1688800))
+}
+
+describe('场次三段式：进本 → 结算信号 → 到账', () => {
+  it('12-14 那场按到账 16888 金入账，支出 13100 金', () => {
+    const handle = makeDb()
+    const ledger = makeLedger(handle)
+    playRealRaid(ledger)
+
+    const raids = handle.db.prepare('SELECT * FROM raids').all() as Array<Record<string, unknown>>
+    expect(raids).toHaveLength(1)
+    const raid = raids[0]
+    expect(raid.income_total).toBe(16888)
+    expect(raid.expense_total).toBe(13100)
+    expect(raid.net_total).toBe(3788)
+    expect(raid.dungeon_name).toBe('25人英雄洛阳之战')
+    expect(raid.started_at).toBe(isoOf(T_START))
+    expect(raid.ended_at).toBe(isoOf(T_GAIN))
+    expect(raid.source).toBe('auto')
+    expect(raid.include_in_stats).toBe(1)
+    expect(raid.player_count).toBeNull()
+    expect(raid.note).toBeNull()
+
+    const accounts = handle.db
+      .prepare('SELECT direction, amount, kind FROM raid_accounts ORDER BY amount DESC')
+      .all() as Array<{ direction: string; amount: number; kind: string }>
+    expect(accounts).toHaveLength(4)
+    expect(accounts.filter((row) => row.direction === 'income')).toEqual([
+      { direction: 'income', amount: 16888, kind: 'salary' }
+    ])
+    expect(accounts.filter((row) => row.direction === 'expense').map((row) => row.amount)).toEqual([
+      10000, 3000, 100
+    ])
+  })
+
+  it('结算信号前没有进本消息也能收口，副本名借用最近一次', () => {
+    const handle = makeDb()
+    const ledger = makeLedger(handle)
+    ledger.handle(raidName(T_START, '25人英雄洛阳之战'))
+    ledger.handle(settleRequest(T_SETTLE))
+    ledger.handle(moneyGain(T_GAIN, 717600))
+
+    const raid = handle.db.prepare('SELECT dungeon_name, income_total FROM raids').get() as {
+      dungeon_name: string
+      income_total: number
+    }
+    expect(raid.dungeon_name).toBe('25人英雄洛阳之战')
+    expect(raid.income_total).toBe(7176)
+  })
+
+  it('到账落在 180 秒之外就不算这一场', () => {
+    const handle = makeDb()
+    const ledger = makeLedger(handle)
+    ledger.handle(raidStart(T_START))
+    ledger.handle(settleRequest(T_SETTLE))
+    const outcome = ledger.handle(moneyGain(T_SETTLE + 181, 1688800))
+
+    expect(outcome.action).toBe('skipped')
+    expect(outcome.reason).toBe('too-late')
+    expect(handle.db.prepare('SELECT COUNT(*) AS c FROM raids').get()).toEqual({ c: 0 })
+  })
+
+  it('拾取到账（没有结算信号）不建账', () => {
+    const handle = makeDb()
+    const ledger = makeLedger(handle)
+    ledger.handle(raidStart(T_START))
+    const outcome = ledger.handle(moneyGain(T_SETTLE - 3600, 1000))
+
+    expect(outcome.reason).toBe('no-pending')
+    expect(handle.db.prepare('SELECT COUNT(*) AS c FROM raids').get()).toEqual({ c: 0 })
+  })
+})
+
+describe('支出', () => {
+  it('收口后 10 分钟内的尾款仍补进同一场', () => {
+    const handle = makeDb()
+    const ledger = makeLedger(handle)
+    playRealRaid(ledger)
+    ledger.handle(purchase(T_GAIN + 92, '击明戒', 1000))
+
+    const raid = handle.db.prepare('SELECT id, expense_total FROM raids').get() as {
+      id: number
+      expense_total: number
+    }
+    expect(raid.expense_total).toBe(14100)
+    const rows = handle.db
+      .prepare("SELECT COUNT(*) AS c FROM raid_accounts WHERE raid_id = ? AND direction = 'expense'")
+      .get(raid.id)
+    expect(rows).toEqual({ c: 4 })
+  })
+
+  it('收口 10 分钟以后的支出不再挂到上一场', () => {
+    const handle = makeDb()
+    const ledger = makeLedger(handle)
+    playRealRaid(ledger)
+    const outcome = ledger.handle(purchase(T_GAIN + 601, '击明戒', 1000))
+
+    expect(outcome.reason).toBe('tail-expired')
+    const raid = handle.db.prepare('SELECT expense_total FROM raids').get() as { expense_total: number }
+    expect(raid.expense_total).toBe(13100)
+  })
+
+  it('0 金的分配不记账', () => {
+    const handle = makeDb()
+    const ledger = makeLedger(handle)
+    ledger.handle(raidStart(T_START))
+    expect(ledger.handle(purchase(T_START + 10, '五行石', 0)).reason).toBe('zero-gold')
+  })
+})
+
+describe('去重与重算', () => {
+  it('同一场喂两遍不新增', () => {
+    const handle = makeDb()
+    const ledger = makeLedger(handle)
+    playRealRaid(ledger)
+    playRealRaid(ledger)
+
+    expect(handle.db.prepare('SELECT COUNT(*) AS c FROM raids').get()).toEqual({ c: 1 })
+    expect(handle.db.prepare('SELECT COUNT(*) AS c FROM raid_accounts').get()).toEqual({ c: 4 })
+  })
+
+  it('content_hash 由角色与收口秒组成', () => {
+    expect(contentHashOf(KEY, T_GAIN)).toBe(`chat:${KEY}:${T_GAIN}`)
+  })
+
+  it('锁定账不覆盖', () => {
+    const handle = makeDb()
+    const ledger = makeLedger(handle)
+    playRealRaid(ledger)
+    handle.db.prepare('UPDATE raids SET totals_locked = 1').run()
+
+    // 再走一遍同一场：新开一次会话，收口时间一样，命中同一条锁定账
+    ledger.handle(raidStart(T_START))
+    ledger.handle(settleRequest(T_SETTLE))
+    const outcome = ledger.handle(moneyGain(T_GAIN, 1688800))
+    expect(outcome.reason).toBe('totals-locked')
+  })
+})
+
+describe('旧库：团长广播的底薪', () => {
+  const legacySettlement: ChatSignal = {
     kind: 'settlement',
     characterKey: KEY,
-    file: 'C:/fake/chatlog_beb1fc.v2.db',
-    time,
-    settlement
-  }
-}
-
-const HERO = {
-  totalGold: 705500,
-  subsidyGold: 12500,
-  payableGold: 693000,
-  headCount: 25,
-  baseGold: 27720
-}
-
-const NORMAL = {
-  totalGold: 150700,
-  subsidyGold: 0,
-  payableGold: 150700,
-  headCount: 21,
-  baseGold: 7176
-}
-
-describe('结算入账', () => {
-  it('收入记的是每人底薪，不是拍团总收入', () => {
-    const handle = makeDb()
-    const ledger = makeLedger(handle)
-    const outcome = ledger.handle(settlementSignal(1796909519, HERO))
-
-    expect(outcome.action).toBe('created')
-    const raid = handle.db
-      .prepare('SELECT income_total, expense_total, net_total, player_count, note FROM raids')
-      .get() as Record<string, unknown>
-    expect(raid.income_total).toBe(27720)
-    expect(raid.expense_total).toBe(0)
-    expect(raid.net_total).toBe(27720)
-    expect(raid.player_count).toBe(25)
-    expect(String(raid.note)).toContain('拍团总收入 705500 金')
-
-    const account = handle.db
-      .prepare('SELECT character_name, direction, amount, kind FROM raid_accounts')
-      .all() as Array<Record<string, unknown>>
-    expect(account).toHaveLength(1)
-    expect(account[0].character_name).toBe(NAME)
-    expect(account[0].amount).toBe(27720)
-    expect(account[0].kind).toBe('salary')
-  })
-
-  it('角色档案顺手建好（区服来自在场库）', () => {
-    const handle = makeDb()
-    makeLedger(handle).handle(settlementSignal(1796909519, HERO))
-    const character = handle.db
-      .prepare('SELECT name, server, role_dir FROM characters')
-      .get() as Record<string, unknown>
-    expect(character.name).toBe(NAME)
-    expect(character.server).toBe(SERVER)
-    expect(character.role_dir).toBe(KEY)
-  })
-
-  it('10 人本也计入统计，人数不足门槛的排除', () => {
-    const handle = makeDb()
-    const ledger = makeLedger(handle)
-    ledger.handle(settlementSignal(1796900000, { ...NORMAL, headCount: 10 }))
-    ledger.handle(settlementSignal(1796910000, { ...NORMAL, headCount: 5 }))
-    const rows = handle.db
-      .prepare('SELECT player_count, include_in_stats, status FROM raids ORDER BY started_at')
-      .all() as Array<Record<string, unknown>>
-    expect(rows[0].include_in_stats).toBe(1)
-    expect(rows[1].include_in_stats).toBe(0)
-    expect(rows[1].status).toBe('excluded')
-  })
-})
-
-describe('同场重算', () => {
-  it('五分钟内同人数同总额的第二条结算覆盖前一条，不新增一场', () => {
-    const handle = makeDb()
-    const ledger = makeLedger(handle)
-    // 12-08 那场的真实两条：22:36 底薪 27872，22:37 补贴补录后底薪 23872
-    const first = ledger.handle(
-      settlementSignal(1796644660, { ...NORMAL, totalGold: 733800, headCount: 25, baseGold: 27872 })
-    )
-    const second = ledger.handle(
-      settlementSignal(
-        1796644720,
-        { ...NORMAL, totalGold: 733800, headCount: 25, subsidyGold: 137000, baseGold: 23872 }
-      )
-    )
-
-    expect(first.action).toBe('created')
-    expect(second.action).toBe('updated')
-    expect(second.raidId).toBe(first.raidId)
-
-    const count = handle.db.prepare('SELECT COUNT(*) AS n FROM raids').get() as { n: number }
-    expect(count.n).toBe(1)
-
-    const raid = handle.db.prepare('SELECT income_total, note FROM raids').get() as Record<
-      string,
-      unknown
-    >
-    expect(raid.income_total).toBe(23872)
-    expect(String(raid.note)).toContain('补贴 137000 金')
-
-    // 明细整组重写：只剩一条底薪，不会挂着昨天的 27872
-    const accounts = handle.db
-      .prepare('SELECT amount FROM raid_accounts')
-      .all() as Array<{ amount: number }>
-    expect(accounts).toHaveLength(1)
-    expect(accounts[0].amount).toBe(23872)
-  })
-
-  it('隔场的不同结算各自成账', () => {
-    const handle = makeDb()
-    const ledger = makeLedger(handle)
-    ledger.handle(settlementSignal(1796909519, HERO))
-    ledger.handle(settlementSignal(1796909519 + 3600, NORMAL))
-    const count = handle.db.prepare('SELECT COUNT(*) AS n FROM raids').get() as { n: number }
-    expect(count.n).toBe(2)
-  })
-
-  it('重算时沿用首条的副本名与开场时间，不退回「未知副本」', () => {
-    const handle = makeDb()
-    const ledger = makeLedger(handle)
-    // 第一轮：进本时的追加金广播给了副本名，开始时间比结算早两小时
-    ledger.handle({
-      kind: 'raid-name',
-      characterKey: KEY,
-      file: 'f',
-      time: 1796637460,
-      dungeon: describeDungeon('25人英雄洛阳之战')
-    })
-    const first = ledger.handle(settlementSignal(1796644660, HERO))
-    // 第二条结算：缓冲已在第一条结算时清空
-    const second = ledger.handle(
-      settlementSignal(1796644720, { ...HERO, subsidyGold: 137000, baseGold: 23872 })
-    )
-
-    expect(second.action).toBe('updated')
-    expect(second.raidId).toBe(first.raidId)
-    const raid = handle.db.prepare('SELECT dungeon_name, difficulty, started_at, ended_at FROM raids').get() as Record<string, unknown>
-    expect(raid.dungeon_name).toBe('25人英雄洛阳之战')
-    expect(raid.difficulty).toBe('英雄')
-    // 开场时间保留第一轮算出来的，不被第二条结算的结算时刻顶掉
-    expect(String(raid.started_at)).toBe(isoOf(1796637460))
-    expect(String(raid.ended_at)).toBe(isoOf(1796644720))
-  })
-
-  it('人工定过金额的账不被覆盖', () => {
-    const handle = makeDb()
-    const ledger = makeLedger(handle)
-    const first = ledger.handle(settlementSignal(1796909519, HERO))
-    handle.db.prepare('UPDATE raids SET totals_locked = 1 WHERE id = ?').run(first.raidId)
-    const second = ledger.handle(settlementSignal(1796909519 + 30, { ...HERO, baseGold: 30000 }))
-    expect(second.action).toBe('skipped')
-    expect(second.reason).toBe('totals-locked')
-    const raid = handle.db.prepare('SELECT income_total FROM raids').get() as { income_total: number }
-    expect(raid.income_total).toBe(27720)
-  })
-})
-
-describe('明细：补贴与竞拍支出', () => {
-  it('补贴名单里有我就补一条收入', () => {
-    const handle = makeDb()
-    const ledger = makeLedger(handle)
-    ledger.handle({
-      kind: 'subsidy',
-      characterKey: KEY,
-      file: 'f',
-      time: 1796909400,
-      subsidy: { character: NAME, gold: 500, rawCost: '500金' }
-    })
-    ledger.handle({
-      kind: 'subsidy',
-      characterKey: KEY,
-      file: 'f',
-      time: 1796909410,
-      subsidy: { character: '别人', gold: 3000, rawCost: '3000金' }
-    })
-    ledger.handle(settlementSignal(1796909519, HERO))
-
-    const rows = handle.db
-      .prepare('SELECT character_name, amount, kind FROM raid_accounts ORDER BY amount DESC')
-      .all() as Array<Record<string, unknown>>
-    expect(rows.filter((row) => row.kind === 'subsidy')).toHaveLength(1)
-    const raid = handle.db.prepare('SELECT income_total FROM raids').get() as { income_total: number }
-    expect(raid.income_total).toBe(27720 + 500)
-  })
-
-  it('自己买的装备记支出，别人买的不算', () => {
-    const handle = makeDb()
-    const ledger = makeLedger(handle)
-    ledger.handle({
-      kind: 'trade',
-      characterKey: KEY,
-      file: 'f',
-      time: 1796909200,
-      trade: { buyer: NAME, item: '朴磐囊', gold: 2000, rawCost: '2000金' }
-    })
-    ledger.handle({
-      kind: 'trade',
-      characterKey: KEY,
-      file: 'f',
-      time: 1796909210,
-      trade: { buyer: '区长', item: '泽天陨铁', gold: 5000, rawCost: '5000金' }
-    })
-    ledger.handle(settlementSignal(1796909519, HERO))
-
-    const raid = handle.db
-      .prepare('SELECT income_total, expense_total, net_total FROM raids')
-      .get() as Record<string, number>
-    expect(raid.income_total).toBe(27720)
-    expect(raid.expense_total).toBe(2000)
-    expect(raid.net_total).toBe(25720)
-  })
-
-  it('0 金的成交不入明细（分配五行石、白送散件只是频道噪音）', () => {
-    const handle = makeDb()
-    const ledger = makeLedger(handle)
-    for (const [index, gold] of [0, 0, 0, 300].entries()) {
-      ledger.handle({
-        kind: 'trade',
-        characterKey: KEY,
-        file: 'f',
-        time: 1796909100 + index,
-        trade: { buyer: NAME, item: '五行石（六级）', gold, rawCost: `${gold}金` }
-      })
+    file: FILE,
+    time: T_SETTLE,
+    settlement: {
+      totalGold: 705500,
+      subsidyGold: 12500,
+      payableGold: 693000,
+      headCount: 25,
+      baseGold: 27720
     }
-    ledger.handle(settlementSignal(1796909519, HERO))
+  }
 
-    const rows = handle.db
-      .prepare('SELECT amount, kind FROM raid_accounts WHERE kind = ?')
-      .all('trade') as Array<{ amount: number }>
-    expect(rows).toHaveLength(1)
-    expect(rows[0].amount).toBe(300)
-  })
-})
-
-describe('副本名与时间', () => {
-  it('用追加金广播里的副本名，并把开场时间提前到第一条消息', () => {
+  it('广播只当预告，收入仍记到账金额', () => {
     const handle = makeDb()
     const ledger = makeLedger(handle)
-    ledger.handle({
-      kind: 'raid-name',
-      characterKey: KEY,
-      file: 'f',
-      time: 1796906000,
-      dungeon: describeDungeon('25人英雄洛阳之战')
-    })
-    ledger.handle(settlementSignal(1796909519, HERO))
+    ledger.handle(raidStart(T_START))
+    ledger.handle(raidName(T_START + 60, '25人普通白帝江关'))
+    ledger.handle(legacySettlement)
+    ledger.handle(moneyGain(T_SETTLE + 270, 5262400))
 
-    const raid = handle.db
-      .prepare('SELECT dungeon_name, started_at, ended_at FROM raids')
-      .get() as Record<string, string>
-    expect(raid.dungeon_name).toBe('25人英雄洛阳之战')
-    expect(raid.started_at).toBe(isoOf(1796906000))
-    expect(raid.ended_at).toBe(isoOf(1796909519))
+    const raid = handle.db.prepare('SELECT income_total, dungeon_name FROM raids').get() as {
+      income_total: number
+      dungeon_name: string
+    }
+    expect(raid.income_total).toBe(52624)
+    expect(raid.dungeon_name).toBe('25人普通白帝江关')
   })
 
-  it('没有副本名时留可读的占位，不写空串', () => {
+  it('广播之后一直没有到账就不建账', () => {
     const handle = makeDb()
-    makeLedger(handle).handle(settlementSignal(1796909519, HERO))
-    const raid = handle.db.prepare('SELECT dungeon_name FROM raids').get() as { dungeon_name: string }
-    expect(raid.dungeon_name.length).toBeGreaterThan(0)
-    expect(raid.dungeon_name).not.toBe('')
+    const ledger = makeLedger(handle)
+    ledger.handle(raidStart(T_START))
+    ledger.handle(legacySettlement)
+
+    expect(handle.db.prepare('SELECT COUNT(*) AS c FROM raids').get()).toEqual({ c: 0 })
   })
 })
 
-describe('边界', () => {
-  it('库没好时跳过而不是崩', () => {
+describe('其它信号', () => {
+  it('身份信号不写账', () => {
+    const handle = makeDb()
+    const ledger = makeLedger(handle)
+    const outcome = ledger.handle({
+      kind: 'identity',
+      characterKey: KEY,
+      file: FILE,
+      time: T_START,
+      self: { name: NAME, server: SERVER }
+    })
+    expect(outcome.action).toBe('skipped')
+    expect(handle.db.prepare('SELECT COUNT(*) AS c FROM raids').get()).toEqual({ c: 0 })
+  })
+
+  it('没有数据库时安静跳过', () => {
     const ledger = new ChatlogLedger({ getDb: () => null })
-    expect(ledger.handle(settlementSignal(1796909519, HERO))).toEqual({
-      action: 'skipped',
-      reason: 'no-db'
-    })
-  })
-
-  it('content_hash 按角色与时间生成，同一场重算不会撞到别的场', () => {
-    expect(contentHashOf(KEY, 1796909519)).toBe(contentHashOf(KEY, 1796909519))
-    expect(contentHashOf(KEY, 1796909519)).not.toBe(contentHashOf(KEY, 1796909519 + 1))
-    expect(contentHashOf(KEY, 1796909519)).toContain('chat:')
-  })
-
-  it('同一场总额变了也算重算（团长补钱后总额会跳）', () => {
-    const handle = makeDb()
-    const ledger = makeLedger(handle)
-    const first = ledger.handle(
-      settlementSignal(1796909560, { ...NORMAL, totalGold: 222800, headCount: 25, baseGold: 8912 })
-    )
-    const second = ledger.handle(
-      settlementSignal(
-        1796909573,
-        { ...NORMAL, totalGold: 252800, headCount: 25, subsidyGold: 8912, baseGold: 10162 }
-      )
-    )
-    expect(first.action).toBe('created')
-    expect(second.action).toBe('updated')
-    expect(second.raidId).toBe(first.raidId)
-    const count = handle.db.prepare('SELECT COUNT(*) AS n FROM raids').get() as { n: number }
-    expect(count.n).toBe(1)
-    const raid = handle.db.prepare('SELECT income_total FROM raids').get() as { income_total: number }
-    expect(raid.income_total).toBe(10162)
-  })
-
-  it('到账消息不单独入账（只用来核对底薪）', () => {
-    const handle = makeDb()
-    const outcome = makeLedger(handle).handle({
-      kind: 'money-gain',
-      characterKey: KEY,
-      file: 'f',
-      time: 1796909519,
-      cents: 2772000
-    })
-    expect(outcome).toEqual({ action: 'skipped', reason: 'verify-only' })
-    const count = handle.db.prepare('SELECT COUNT(*) AS n FROM raids').get() as { n: number }
-    expect(count.n).toBe(0)
+    ledger.handle(raidStart(T_START))
+    ledger.handle(settleRequest(T_SETTLE))
+    const outcome = ledger.handle(moneyGain(T_GAIN, 1688800))
+    expect(outcome.action).toBe('skipped')
+    expect(outcome.reason).toBe('no-db')
   })
 })
-
-

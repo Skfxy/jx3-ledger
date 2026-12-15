@@ -2,13 +2,18 @@ import { describe, expect, it } from 'vitest'
 import {
   GOLD_PER_BRICK,
   describeDungeon,
+  isRaidStart,
+  isSettleSignal,
   isWageGain,
   normalizeName,
   parseAuctionStart,
+  parseDungeonFromAllocation,
   parseDungeonFromTreasure,
+  parseDungeonFromVault,
   parseDungeonFromWound,
   parseGoldCost,
   parseMoneyGain,
+  parseSelfPurchase,
   parseSettlement,
   parseSubsidy,
   parseTrade
@@ -95,11 +100,11 @@ describe('parseGoldCost', () => {
     expect(parseGoldCost('0金')).toBe(0)
   })
 
-  it('金砖按 1000 金折算', () => {
-    expect(GOLD_PER_BRICK).toBe(1000)
-    expect(parseGoldCost('3金砖')).toBe(3000)
-    expect(parseGoldCost('1金砖2000金')).toBe(3000)
-    expect(parseGoldCost('2金砖1000金')).toBe(3000)
+  it('金砖按 10000 金折算（12-09 那场总收入 150700 逐分相等校准）', () => {
+    expect(GOLD_PER_BRICK).toBe(10000)
+    expect(parseGoldCost('3金砖')).toBe(30000)
+    expect(parseGoldCost('1金砖2000金')).toBe(12000)
+    expect(parseGoldCost('2金砖1000金')).toBe(21000)
   })
 
   it('认不出来的不猜', () => {
@@ -122,7 +127,7 @@ describe('parseTrade', () => {
 
   it('金砖成交', () => {
     const trade = parseTrade('[房间][某甲·梦江南]：[某甲·梦江南]花费[1金砖2000金]购买了[泽天陨铁]')
-    expect(trade?.gold).toBe(3000)
+    expect(trade?.gold).toBe(12000)
     expect(trade?.buyer).toBe('某甲')
   })
 
@@ -151,7 +156,7 @@ describe('parseAuctionStart / parseSubsidy', () => {
     ).toEqual({ character: '熏儿', gold: 500, rawCost: '500金' })
     expect(
       parseSubsidy('[房间][很硬的盾·幽月轮]：本次分配确认：[很硬的盾]的补贴为[1金砖2000金]。')?.gold
-    ).toBe(3000)
+    ).toBe(12000)
   })
 })
 
@@ -205,4 +210,58 @@ describe('副本名来源', () => {
     expect(describeDungeon('洛阳之战')).toMatchObject({ base: '洛阳之战', difficulty: null })
   })
 })
+
+/**
+ * 2026-12-14 脱敏后新增的四个解析点，样本同样逐字抄自真机库。
+ */
+describe('脱敏后的第一人称消息', () => {
+  it('进本：拍团分配模式', () => {
+    expect(isRaidStart('目前队伍分配模式为：拍团分配。')).toBe(true)
+    expect(isRaidStart('目前队伍分配模式为：个人拾取。')).toBe(false)
+  })
+
+  it('结算信号：发工资提示 / 发起收入分配', () => {
+    expect(isSettleSignal('离线和携带金钱即将达到上限的队友，将通过邮件发放工资。')).toBe(true)
+    expect(
+      isSettleSignal('分配者正发起收入分配，不在相同场景者无法投票，倒计时结束后默认反对。')
+    ).toBe(true)
+    expect(isSettleSignal('你获得：1688800。')).toBe(false)
+  })
+
+  it('本角色实付：三种金额写法都要认', () => {
+    expect(parseSelfPurchase('你花费[3000金]购买了[凌峦囊]（若侠士背包已满或该物品已达上限，请整理背包后再进行拾取）')).toMatchObject({
+      item: '凌峦囊',
+      gold: 3000,
+      rawCost: '3000金'
+    })
+    expect(parseSelfPurchase('你花费[1金砖]购买了[元元衣·霸刀]')?.gold).toBe(10000)
+    expect(parseSelfPurchase('你花费[1金砖2000金]购买了[泽天陨铁]')?.gold).toBe(12000)
+  })
+
+  it('别人的成交不是我的支出', () => {
+    expect(parseSelfPurchase('[叶无念·梦江南]花费[3000金]购买了[凌峦囊]')).toBeNull()
+    expect(parseSelfPurchase('你获得了[遗失的尊敬]。')).toBeNull()
+  })
+
+  it('队内神兵玉匣分配带副本名', () => {
+    expect(
+      parseDungeonFromAllocation('分配者将：[神兵玉匣·英雄洛阳之战·急]分配给只渔·乾坤一掷。')
+    ).toMatchObject({ name: '英雄洛阳之战', base: '洛阳之战', difficulty: '英雄' })
+    // 别的物品不带副本名，别硬猜
+    expect(parseDungeonFromAllocation('分配者将：[五级五行石]分配给只渔·乾坤一掷。')).toBeNull()
+    expect(parseDungeonFromAllocation('分配者将：[夕迟指环]分配给只渔·乾坤一掷。')).toBeNull()
+  })
+
+  it('拍团箱子的三段式名字才是副本名', () => {
+    expect(
+      parseDungeonFromVault('[房间][列车·乾坤一掷]：[神兵玉匣·英雄洛阳之战·急]开始拍卖')
+    ).toMatchObject({ name: '英雄洛阳之战', difficulty: '英雄' })
+    // 两段式是装备名（元元腰带），不能当成副本
+    expect(
+      parseDungeonFromVault('[房间][梓谣·破阵子]：[梓谣·破阵子]以[1金砖2000金]叫价[神兵玉匣·元元腰带]')
+    ).toBeNull()
+  })
+})
+
+
 

@@ -265,14 +265,13 @@ function timeOf(row: LedgerRowData): string {
   return dayjs(atOf(row)).format('HH:mm')
 }
 
-/** 团队规模那行：人数是真实分配人数，比副本名里的前缀可信 */
+/**
+ * 副标题只留难度。
+ * 脱敏之后聊天里拿不到人数，也不再按 10 人门槛排除 5 人本，
+ * 「X 人 · 不计入统计」这两个说法都作废了。
+ */
 function teamLine(row: LedgerRowData): string {
-  const parts: string[] = []
-  if (row.playerCount > 0) parts.push(`${row.playerCount} 人`)
-  if (row.difficulty) parts.push(row.difficulty)
-  // 「其他」（5 人本）不计入统计，这句必须说，否则用户以为是 bug
-  if (row.scale === 'other') parts.push('不计入统计')
-  return parts.join(' · ')
+  return row.difficulty ?? ''
 }
 
 /** 来源列：这笔账是从聊天记录自动认出来的，还是自己补记的 */
@@ -286,11 +285,6 @@ function rowClass(payload: { row: LedgerRowData }): string {
   // 没有支出的场次、以及人工补录的场次都没有可展开的东西，箭头留着只会让人白点一次
   if (payload.row.source === 'manual' || !(payload.row.expense > 0)) classes.push('row-no-expand')
   return classes.join(' ')
-}
-
-/** 「其他」（5 人本）会被排除在统计外，用警示色提醒一句，别让用户以为是 bug */
-function isOtherScale(row: LedgerRowData): boolean {
-  return row.scale === 'other'
 }
 
 /** 点支出数字直接展开：比让用户去找最左边那条细箭头好找 */
@@ -587,11 +581,7 @@ function goSetup(): void {
             <div class="dungeon">
               <span class="dungeon-name" :title="row.dungeon">{{ row.dungeon }}</span>
             </div>
-            <span
-              v-if="teamLine(row)"
-              class="dungeon-sub"
-              :class="{ 'is-other': isOtherScale(row) }"
-            >
+            <span v-if="teamLine(row)" class="dungeon-sub">
               {{ teamLine(row) }}
             </span>
           </template>
@@ -1084,11 +1074,6 @@ function goSetup(): void {
   margin-top: 2px;
   font-size: 11px;
   color: var(--el-text-color-secondary);
-}
-
-/* 「其他」（5 人本）会被排除在统计外，用警示色提醒一句，别让用户以为是 bug */
-.dungeon-sub.is-other {
-  color: var(--el-color-warning);
 }
 
 /* 没有支出就没有可展开的内容，箭头藏起来，省得白点一次 */

@@ -1,28 +1,28 @@
 import type Database from 'better-sqlite3'
-import { DEFAULT_MIN_RAID_SIZE } from '@shared/constants'
-import type { DungeonRef, Settlement } from '@main/services/chatlog-parse'
+import type { DungeonRef } from '@main/services/chatlog-parse'
 import { recomputeTotals } from '@main/services/ledger-store'
 import type { ChatSignal } from '@main/services/chatlog-watcher'
 
 /**
  * 聊天记录 → 账本入库。
  *
- * 口径（用户 2026-12-11 明确）：**收入按「每人底薪」记**，
- * 也就是这一场我到手的那份；拍团总收入/补贴/可用分配写进备注供核对，
- * 不塞进 income_total —— 一列里混着「整场总额」和「我的收入」是没法对账的。
+ * 2026-12-14 之后的口径（脱敏后唯一还站得住的那条路）：
  *
- * 一次结算 = 一条 raids + 若干 raid_accounts：
- * - 收入：底薪（kind=salary），若补贴里有我这个角色，再补一条（kind=subsidy）
- * - 支出：本场我竞拍买下的装备（kind=trade，来自房间频道的「花费…购买了」）
+ *   进本 `目前队伍分配模式为：拍团分配。`
+ *     → 结算信号 `将通过邮件发放工资` / `分配者正发起收入分配`
+ *     → 180 秒内第一条 `你获得：N`（纯数字，单位分）
  *
- * 去重：同人数（允许 ±1，中途换人）× `ended_at` ±10 分钟 → 视为同一场重算。
- * 真机实测同一场可能广播两条结算（团长补录补贴后总额与人数都会变），
- * 命中既有账时**覆盖金额与明细**，而不是新增一场；`totals_locked` 的账不碰。
+ * 收入只认第三步的到账金额：它是**我实际拿到的钱**，不用拿底薪×人数去猜。
+ * 支出只认 `你花费[X]购买了[物品]`（系统频道第一人称），别人买的一律不进我的账。
+ * 只为有到账的场次建账：工资全走邮件、聊天里没留下到账记录的场次宁可空着，不编造。
+ *
+ * 场次是「会话」而不是「一段连续时间」：真机上 12-02 进本后一直没退团，
+ * 12-08 的结算广播落在同一个拍团模式里，所以一场的边界由**结算**划定。
  */
 
 type Db = Database.Database
 
-/** 角色档案（由在场库解析出来） */
+/** 角色档案（由在场库或身份探测解析出来） */
 export interface ChatlogCharacter {
   name: string
   server: string
@@ -45,139 +45,176 @@ export interface ChatlogOutcome {
   reason?: string
 }
 
-interface PendingExpense {
-  buyer: string
+interface BufferedPurchase {
   item: string
   gold: number
   time: number
 }
 
-interface PendingSubsidy {
-  character: string
-  gold: number
-  time: number
-}
-
-/** 一个角色当前的"进行中"上下文 */
-interface CharacterBuffer {
-  /** 最早一条上架/副本名/成交的时间（秒） */
-  startAt: number | null
+/** 一个角色的当前场次 */
+interface RaidSession {
+  startedAt: number
+  lastAt: number
   dungeon: DungeonRef | null
-  expenses: PendingExpense[]
-  subsidies: PendingSubsidy[]
+  purchases: BufferedPurchase[]
+  /** 收到结算信号的时间；到账必须落在它之后 */
+  pendingAt: number | null
+  /** 等多久的到账：新库 180 秒，旧库的底薪广播留 600 秒（实测到账在 4 分钟后） */
+  pendingWait: number
+  /** 已收口的那条 raids.id；收了口还要接一段「尾巴支出」 */
+  raidId: number | null
+  finalizedAt: number | null
 }
 
-/** 同一场结算的重算窗口：10 分钟（副本之间至少隔十几分钟） */
+/** 结算信号之后等多久的到账（真机实测 30~60 秒） */
+export const SETTLE_WAIT_SECONDS = 180
+/** 旧库底薪广播之后等多久的到账（11-30 那场隔了 4 分半） */
+export const LEGACY_WAIT_SECONDS = 600
+/** 收口后仍归本场的尾巴支出窗口（拍完最后一件装备常常在发工资之后） */
+export const POST_SETTLE_TAIL_SECONDS = 600
+/** 同一场重算的窗口：10 分钟（副本之间至少隔十几分钟） */
 export const SETTLE_REUSE_WINDOW_SECONDS = 600
-/** 缓冲超过这么久没有结算就丢掉，免得把两天的账串起来 */
-const BUFFER_TTL_SECONDS = 6 * 3600
+/** 这么久没有任何动静就当成新的一场 */
+const SESSION_IDLE_SECONDS = 4 * 3600
+/** 没抓到进本消息时，这么近的副本名可以借用 */
+const DUNGEON_ADOPT_SECONDS = 6 * 3600
 
 export class ChatlogLedger {
-  private readonly buffers = new Map<string, CharacterBuffer>()
+  private readonly sessions = new Map<string, RaidSession>()
+  /** 最近一次看到的副本名，用于补齐「没抓到进本消息」的场次 */
+  private readonly lastDungeon = new Map<string, { dungeon: DungeonRef; time: number }>()
 
   constructor(private readonly options: ChatlogLedgerOptions) {}
 
   /** 处理一个信号；返回这次对账本做了什么（便于测试与日志） */
   handle(signal: ChatSignal): ChatlogOutcome {
     switch (signal.kind) {
+      case 'raid-start': {
+        this.sessions.set(signal.characterKey, newSession(signal.time))
+        return { action: 'skipped', reason: 'session-opened' }
+      }
+
       case 'raid-name': {
-        const buffer = this.bufferOf(signal.characterKey, signal.time)
-        // 受伤喊话（带人数/难度）比秘境宝箱更可信，只允许更可信的覆盖
-        if (!buffer.dungeon || signal.dungeon.rank > buffer.dungeon.rank) {
-          buffer.dungeon = signal.dungeon
+        this.lastDungeon.set(signal.characterKey, { dungeon: signal.dungeon, time: signal.time })
+        const session = this.liveSession(signal.characterKey, signal.time)
+        if (!session) return { action: 'skipped', reason: 'name-only' }
+        if (!session.dungeon || signal.dungeon.rank > session.dungeon.rank) {
+          session.dungeon = signal.dungeon
         }
         return { action: 'skipped', reason: 'buffered' }
       }
 
+      case 'self-purchase': {
+        const session = this.liveSession(signal.characterKey, signal.time)
+        if (!session) return { action: 'skipped', reason: 'no-session' }
+
+        // 收了口还在尾巴窗口里：直接补进刚结算的那场
+        if (session.finalizedAt !== null) {
+          if (signal.time - session.finalizedAt > POST_SETTLE_TAIL_SECONDS) {
+            return { action: 'skipped', reason: 'tail-expired' }
+          }
+          if (session.raidId === null) return { action: 'skipped', reason: 'no-raid' }
+          if (signal.purchase.gold <= 0) return { action: 'skipped', reason: 'zero-gold' }
+          this.insertExpense(session.raidId, signal.purchase, signal.time, signal.characterKey)
+          return { action: 'updated', raidId: session.raidId, reason: 'tail-expense' }
+        }
+
+        if (signal.purchase.gold <= 0) return { action: 'skipped', reason: 'zero-gold' }
+        session.purchases.push({
+          item: signal.purchase.item,
+          gold: signal.purchase.gold,
+          time: signal.time
+        })
+        return { action: 'skipped', reason: 'buffered' }
+      }
+
+      case 'settle-request': {
+        const session = this.liveSession(signal.characterKey, signal.time) ?? this.startSession(signal.characterKey, signal.time)
+        session.pendingAt = signal.time
+        session.pendingWait = SETTLE_WAIT_SECONDS
+        return { action: 'skipped', reason: 'waiting-money' }
+      }
+
+      case 'money-gain': {
+        const session = this.sessions.get(signal.characterKey)
+        if (!session || session.finalizedAt !== null) return { action: 'skipped', reason: 'no-pending' }
+        if (session.pendingAt === null) return { action: 'skipped', reason: 'no-pending' }
+        if (signal.time - session.pendingAt > session.pendingWait) {
+          return { action: 'skipped', reason: 'too-late' }
+        }
+        // 单位是分
+        return this.settle(signal.characterKey, session, Math.round(signal.cents / 100), signal.time, signal.file)
+      }
+
+      // 旧库（12-14 20:03 之前）的团长广播：只当作"这就要发钱了"的预告，
+      // 真正的收入仍然等到账金额。脱敏后这条没了，新库完全靠 settle-request。
+      case 'settlement': {
+        const session =
+          this.liveSession(signal.characterKey, signal.time) ?? this.startSession(signal.characterKey, signal.time)
+        if (session.finalizedAt !== null) return { action: 'skipped', reason: 'already-settled' }
+        session.pendingAt = signal.time
+        session.pendingWait = LEGACY_WAIT_SECONDS
+        return { action: 'skipped', reason: 'waiting-money' }
+      }
+
+      case 'identity':
+        return { action: 'skipped', reason: 'identity' }
+
+      case 'trade':
       case 'auction-start':
-        this.touch(signal.characterKey, signal.time)
-        return { action: 'skipped', reason: 'buffered' }
-
-      case 'trade': {
-        const buffer = this.touch(signal.characterKey, signal.time)
-        // 0 金的成交（分配五行石、白送的散件）只是频道的噪音，记进来只会把明细撑爆
-        if (signal.trade.gold <= 0) return { action: 'skipped', reason: 'zero-gold' }
-        buffer.expenses.push({
-          buyer: signal.trade.buyer,
-          item: signal.trade.item,
-          gold: signal.trade.gold,
-          time: signal.time
-        })
-        return { action: 'skipped', reason: 'buffered' }
-      }
-
-      case 'subsidy': {
-        const buffer = this.touch(signal.characterKey, signal.time)
-        buffer.subsidies.push({
-          character: signal.subsidy.character,
-          gold: signal.subsidy.gold,
-          time: signal.time
-        })
-        return { action: 'skipped', reason: 'buffered' }
-      }
-
-      case 'money-gain':
-        // 到账金额只用来核对底薪（见 chatlog-parse 的 isWageGain），不单独入账
-        return { action: 'skipped', reason: 'verify-only' }
-
-      case 'settlement':
-        return this.settle(signal)
+      case 'subsidy':
+        return { action: 'skipped', reason: 'ignored' }
 
       default:
         return { action: 'skipped', reason: 'unknown-signal' }
     }
   }
 
-  private bufferOf(characterKey: string, time: number): CharacterBuffer {
-    const existing = this.buffers.get(characterKey)
-    if (existing && time - (existing.startAt ?? time) > BUFFER_TTL_SECONDS) {
-      // 隔太久，旧缓冲作废
-      this.buffers.delete(characterKey)
+  /** 取当前场次；太久没动静就当没有 */
+  private liveSession(characterKey: string, time: number): RaidSession | null {
+    const session = this.sessions.get(characterKey)
+    if (!session) return null
+    if (time - session.lastAt > SESSION_IDLE_SECONDS) {
+      this.sessions.delete(characterKey)
+      return null
     }
-    const buffer = this.buffers.get(characterKey)
-    if (buffer) {
-      if (buffer.startAt === null || time < buffer.startAt) buffer.startAt = time
-      return buffer
-    }
-    const created: CharacterBuffer = {
-      startAt: time,
-      dungeon: null,
-      expenses: [],
-      subsidies: []
-    }
-    this.buffers.set(characterKey, created)
-    return created
+    session.lastAt = time
+    return session
   }
 
-  private touch(characterKey: string, time: number): CharacterBuffer {
-    return this.bufferOf(characterKey, time)
+  /** 没有进本消息时兜一个场次：能借到最近的副本名就把它当开场时间 */
+  private startSession(characterKey: string, time: number): RaidSession {
+    const adopted = this.lastDungeon.get(characterKey)
+    const usable = adopted && time - adopted.time <= DUNGEON_ADOPT_SECONDS ? adopted : null
+    const session = newSession(usable ? usable.time : time)
+    session.dungeon = usable?.dungeon ?? null
+    this.sessions.set(characterKey, session)
+    return session
   }
 
-  private settle(signal: Extract<ChatSignal, { kind: 'settlement' }>): ChatlogOutcome {
+  private settle(
+    characterKey: string,
+    session: RaidSession,
+    income: number,
+    atTime: number,
+    file: string
+  ): ChatlogOutcome {
     const db = this.options.getDb()
     if (!db) return { action: 'skipped', reason: 'no-db' }
-    const { characterKey, time, file, settlement } = signal
+
     const character = this.resolveCharacter(characterKey)
     const characterId = upsertCharacter(db, character.name, character.server, characterKey)
+    const hash = contentHashOf(characterKey, atTime)
+    const existing = findReusableRaid(db, atTime, hash)
 
-    const hash = contentHashOf(characterKey, time)
-    const existing = findReusableRaid(this.options.getDb() as Db, time, settlement.headCount)
-
-    const buffer = this.buffers.get(characterKey)
-    const endedAt = isoOf(time)
-    // 重算时缓冲已经被第一条结算清空了，这时必须沿用既有账上的副本名与开场时间，
-    // 否则同一场的第二条结算会把它覆盖成「未知副本」并把时长压成 0。
-    // 开场时间只许往前调（结算之后又来一条房间消息会开一个新缓冲，拿它当开场就晚了）。
-    const candidateStart = buffer ? isoOf(buffer.startAt ?? time) : isoOf(time)
-    const startedAt =
-      existing && existing.started_at < candidateStart ? existing.started_at : candidateStart
     const dungeonName =
-      buffer?.dungeon?.name ??
-      existing?.dungeon_name ??
+      session.dungeon?.name ??
+      this.lastDungeon.get(characterKey)?.dungeon.name ??
       this.options.fallbackDungeonName ??
       '未知副本（聊天记录）'
-    const difficulty = buffer?.dungeon?.difficulty ?? existing?.difficulty ?? null
-    const includeInStats = settlement.headCount >= DEFAULT_MIN_RAID_SIZE ? 1 : 0
+    const difficulty = session.dungeon?.difficulty ?? null
+    const startedAt = isoOf(Math.min(session.startedAt, atTime))
+    const endedAt = isoOf(atTime)
 
     let raidId: number
     let action: 'created' | 'updated'
@@ -191,23 +228,19 @@ export class ChatlogLedger {
       db
         .prepare(
           `UPDATE raids SET
-             started_at = ?, ended_at = ?, player_count = ?, player_count_confirmed = 1,
-             include_in_stats = ?, dungeon_name = ?, difficulty = ?, source_file = ?, note = ?, updated_at = ?
+             started_at = ?, ended_at = ?, dungeon_name = ?, difficulty = ?, source_file = ?, updated_at = ?
            WHERE id = ?`
         )
         .run(
-          startedAt,
+          existing.started_at < startedAt ? existing.started_at : startedAt,
           endedAt,
-          settlement.headCount,
-          includeInStats,
           dungeonName,
           difficulty,
           file,
-          noteOf(settlement),
           isoOf(this.nowSeconds()),
           raidId
         )
-      // 重算：明细整组重写，避免昨天那条底薪还挂在账上
+      // 重算：明细整组重写，避免上一轮的金额还挂在账上
       db.prepare('DELETE FROM raid_accounts WHERE raid_id = ?').run(raidId)
     } else {
       const info = db
@@ -217,7 +250,7 @@ export class ChatlogLedger {
              player_count, player_count_confirmed, include_in_stats,
              status, source, source_file, content_hash,
              income_total, expense_total, net_total, note, created_at, updated_at
-           ) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, 'auto', ?, ?, 0, 0, 0, ?, ?, ?)`
+           ) VALUES (?, ?, ?, ?, ?, NULL, 0, 1, 'draft', 'auto', ?, ?, 0, 0, 0, NULL, ?, ?)`
         )
         .run(
           characterId,
@@ -225,12 +258,8 @@ export class ChatlogLedger {
           difficulty,
           startedAt,
           endedAt,
-          settlement.headCount,
-          includeInStats,
-          includeInStats === 1 ? 'draft' : 'excluded',
           file,
           hash,
-          noteOf(settlement),
           isoOf(this.nowSeconds()),
           isoOf(this.nowSeconds())
         )
@@ -238,69 +267,43 @@ export class ChatlogLedger {
       action = 'created'
     }
 
-    const inserted = this.writeAccounts(raidId, character.name, settlement, buffer, time)
-    recomputeTotals(db, raidId)
-    // 结算完成，缓冲清空；同一场的重算由 content_hash 兜住
-    this.buffers.delete(characterKey)
-
-    if (action === 'created') return { action, raidId }
-    return { action, raidId, reason: `${inserted} 条明细` }
-  }
-
-  private writeAccounts(
-    raidId: number,
-    name: string,
-    settlement: Settlement,
-    buffer: CharacterBuffer | undefined,
-    time: number
-  ): number {
-    const db = this.options.getDb()
-    if (!db) return 0
-    const insert = db.prepare(
+    // 收入：这一场实际到账
+    db.prepare(
       `INSERT INTO raid_accounts (
          raid_id, record_key, character_name, counterparty, direction, amount, kind, map_id, occurred_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?)`
-    )
-    let count = 0
+       ) VALUES (?, 'chat:income', ?, NULL, 'income', ?, 'salary', NULL, ?)`
+    ).run(raidId, character.name, income, endedAt)
 
-    // 1) 本角色底薪
-    insert.run(raidId, 'chat:salary', name, null, 'income', settlement.baseGold, 'salary', isoOf(time))
-    count += 1
-
-    // 2) 本角色拿到的补贴（补贴名单里点到我）
-    for (const subsidy of buffer?.subsidies ?? []) {
-      if (subsidy.character !== name) continue
-      if (subsidy.gold <= 0) continue
-      insert.run(
-        raidId,
-        `chat:subsidy:${subsidy.time}`,
-        name,
-        null,
-        'income',
-        subsidy.gold,
-        'subsidy',
-        isoOf(subsidy.time)
-      )
-      count += 1
+    // 支出：本场自己拍的装备（含结算前的所有成交）
+    for (const purchase of session.purchases) {
+      this.insertExpense(raidId, purchase, purchase.time, characterKey)
     }
 
-    // 3) 本角色买下的装备（支出）；别人买的不进我的账
-    for (const expense of buffer?.expenses ?? []) {
-      if (expense.buyer !== name) continue
-      insert.run(
-        raidId,
-        `chat:trade:${expense.time}:${expense.item}`,
-        name,
-        null,
-        'expense',
-        expense.gold,
-        'trade',
-        isoOf(expense.time)
-      )
-      count += 1
-    }
+    recomputeTotals(db, raidId)
 
-    return count
+    session.raidId = raidId
+    session.finalizedAt = atTime
+    session.pendingAt = null
+    session.purchases = []
+
+    return { action, raidId, reason: `${income} 金` }
+  }
+
+  private insertExpense(
+    raidId: number,
+    purchase: { item: string; gold: number },
+    time: number,
+    characterKey: string
+  ): void {
+    const db = this.options.getDb()
+    if (!db) return
+    const name = this.resolveCharacter(characterKey).name
+    db.prepare(
+      `INSERT INTO raid_accounts (
+         raid_id, record_key, character_name, counterparty, direction, amount, kind, map_id, occurred_at
+       ) VALUES (?, ?, ?, NULL, 'expense', ?, 'trade', NULL, ?)`
+    ).run(raidId, `chat:buy:${time}:${purchase.item}`, name, purchase.gold, isoOf(time))
+    recomputeTotals(db, raidId)
   }
 
   private resolveCharacter(characterKey: string): ChatlogCharacter {
@@ -316,44 +319,53 @@ export class ChatlogLedger {
   }
 }
 
-/** `chat:<角色 key>:<Unix 秒>`；同一场重算不新建，靠时间邻近判定 */
+function newSession(time: number): RaidSession {
+  return {
+    startedAt: time,
+    lastAt: time,
+    dungeon: null,
+    purchases: [],
+    pendingAt: null,
+    pendingWait: SETTLE_WAIT_SECONDS,
+    raidId: null,
+    finalizedAt: null
+  }
+}
+
+/** `chat:<角色 key>:<收口秒>`；同一场重算不新建，靠时间邻近 + hash 判定 */
 export function contentHashOf(characterKey: string, time: number): string {
   return `chat:${characterKey}:${time}`
 }
 
 /**
- * 找"这可能是同一场"的既有账：同人数、结束时间在 ±10 分钟内、且是聊天记录记的。
+ * 找"这可能是同一场"的既有账：content_hash 相等，或结束时间在 ±10 分钟内。
  *
- * 为什么不按「总收入 + 人数」做键：真机上同一场会广播两条结算，而且**总额还会变**
- * （团长补钱、补录补贴后重算），按金额做键会把一场记成两场。
- * 副本之间至少隔十几分钟，10 分钟的窗口足够把"重算"和"下一场"分开。
+ * 为什么还要时间窗：同一场可能被两个聊天库各读一遍（旧库 12-10 截止、新库接着写），
+ * 两边收口时间可能差几秒；副本之间至少隔十几分钟，10 分钟窗口不会误并。
  */
 export function findReusableRaid(
   db: Db,
   time: number,
-  headCount: number
-): { id: number; locked: number; dungeon_name: string; difficulty: string | null; started_at: string } | undefined {
+  hash: string
+): { id: number; locked: number; started_at: string } | undefined {
+  const exact = db
+    .prepare('SELECT id, totals_locked AS locked, started_at FROM raids WHERE content_hash = ? LIMIT 1')
+    .get(hash) as { id: number; locked: number; started_at: string } | undefined
+  if (exact) return exact
+
   // 用字符串区间比较（'YYYY-MM-DD HH:mm:ss' 可直接字典序比较），避开 SQLite 的时区换算坑
   const from = isoOf(time - SETTLE_REUSE_WINDOW_SECONDS)
   const to = isoOf(time + SETTLE_REUSE_WINDOW_SECONDS)
   return db
     .prepare(
-      `SELECT id, totals_locked AS locked, dungeon_name, difficulty, started_at FROM raids
+      `SELECT id, totals_locked AS locked, started_at FROM raids
         WHERE source = 'auto'
           AND content_hash LIKE 'chat:%'
           AND ended_at BETWEEN ? AND ?
-          AND player_count BETWEEN ? AND ?
         ORDER BY ended_at DESC
         LIMIT 1`
     )
-    .get(from, to, headCount - 1, headCount + 1) as
-    | { id: number; locked: number; dungeon_name: string; difficulty: string | null; started_at: string }
-    | undefined
-}
-
-/** 备注里留整场口径，方便用户核对「底薪 × 人数」和「总收入」是否自洽 */
-export function noteOf(settlement: Settlement): string {
-  return `拍团总收入 ${settlement.totalGold} 金 · 补贴 ${settlement.subsidyGold} 金 · 可用 ${settlement.payableGold} 金 · ${settlement.headCount} 人`
+    .get(from, to) as { id: number; locked: number; started_at: string } | undefined
 }
 
 function upsertCharacter(db: Db, name: string, server: string, label: string): number {
@@ -388,12 +400,3 @@ export function isoOf(seconds: number): string {
     `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
   )
 }
-
-
-
-
-
-
-
-
-
