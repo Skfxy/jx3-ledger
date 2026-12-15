@@ -2,7 +2,12 @@
 import { computed } from 'vue'
 import { splitGold } from '@renderer/utils/gold'
 
-/** 构建期打进包里的两张货币图标（剑三图标库 212 金砖 / 95 元宝） */
+/**
+ * 构建期打进包里的两张货币图标，都取自剑三图标库（`https://cdn.jx3box.com/icon/<ID>.png`）：
+ * - `jinzhuan.png` ← ID 94，`System\Coin\coin01`，游戏内货币栏的「金砖」
+ * - `yuanbao.png`  ← ID 95，`System\Coin\coin02`，游戏内货币栏的「金元宝」
+ * 两枚都裁掉品质边框、留 48×48 透明底，明细行里才不会出现一圈彩色描边。
+ */
 const ICONS = import.meta.glob<string>('../assets/currency/*.png', {
   eager: true,
   import: 'default'
