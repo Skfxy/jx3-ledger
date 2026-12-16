@@ -83,8 +83,8 @@ afterEach(() => {
 })
 
 describe('shared 心法表', () => {
-  it('30 个心法都在表内，表外名字查不到门派', () => {
-    expect(XINFA_LIST).toHaveLength(30)
+  it('33 个心法都在表内，表外名字查不到门派', () => {
+    expect(XINFA_LIST).toHaveLength(33)
     expect(isKnownXinfa('北傲诀')).toBe(true)
     expect(isKnownXinfa('北傲决')).toBe(false)
     expect(schoolOfXinfaName('北傲诀')).toBe('霸刀')

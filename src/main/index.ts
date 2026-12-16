@@ -14,6 +14,8 @@ import { closeDatabase, getDatabaseHandle, initDatabase } from '@main/database/r
 import { readConfig, summarize } from '@main/services/app-config'
 import { startChatlogIngest } from '@main/services/chatlog-runtime'
 import type { ChatlogIngestHandle } from '@main/services/chatlog-runtime'
+import { startSchoolSync } from '@main/services/character-school-sync'
+import type { SchoolSyncHandle } from '@main/services/character-school-sync'
 import { collector } from '@main/services/collector'
 import { flushFloatBall, toggleMainWindow } from '@main/services/float-ball'
 import { locateMyData } from '@main/services/game-dir'
@@ -51,6 +53,8 @@ const startHidden = shouldStartHidden(process.argv)
 
 // 聊天记录补账的句柄：库没就绪时它也会起，信号自己跳过，等库好了自然开始记
 let chatlogIngest: ChatlogIngestHandle | null = null
+// 角色心法自动识别（E02-S11）：监听 dungeon_stat.v3.db 的 mtime，登录/切心法就预填心法
+let schoolSync: SchoolSyncHandle | null = null
 
 // 单实例：第二个实例启动时唤起已有窗口，而不是再开一个。
 // 注意这里必须真的 show——用户双击图标是他"要看见窗口"的唯一信号，
@@ -124,12 +128,23 @@ app.whenReady().then(() => {
     if (dataDir) {
       collector.start(dataDir, app.getPath('userData'))
 
+      // 角色心法自动识别：先挂上，启动即同步一次；之后 dungeon_stat.v3.db 一动（登录/切心法）就再同步
+      schoolSync = startSchoolSync({
+        dataDir,
+        getDb: () => getDatabaseHandle()?.db ?? null,
+        onChanged: () => notifyLedgerChanged()
+      })
+
       // 聊天记录补账：结算广播一出现就结一场，收入按每人底薪记。
       // 和归档监听是两条独立的路：归档读不出来时，账本仍然能长出数字。
       chatlogIngest = startChatlogIngest({
         dataDir,
         getDb: () => getDatabaseHandle()?.db ?? null,
-        onLedgerChanged: () => notifyLedgerChanged()
+        onLedgerChanged: () => {
+          notifyLedgerChanged()
+          // 补账可能刚建出新角色：立刻用在场库里的 force 给它预填心法
+          schoolSync?.syncNow()
+        }
       })
 
       // 启动补偿：工具没开时打的副本，这次启动补回来。
@@ -165,6 +180,8 @@ app.on('will-quit', () => {
   collector.stop()
   chatlogIngest?.stop()
   chatlogIngest = null
+  schoolSync?.stop()
+  schoolSync = null
   closeDatabase()
 })
 

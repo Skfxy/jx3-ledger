@@ -32,7 +32,7 @@ export interface PresenceRow {
   server: string
   /** 角色名，可能带 `·区服` 后缀 */
   name: string
-  /** 心法/门派数值 ID（真机：叶无念 23、陆瑾叶 10），语义待实测补齐 */
+  /** 门派编号（不是心法）：真机实测 23=霸刀、10=明教、0=无相楼，对照表见 shared/xinfa.ts 的 FORCE_SCHOOL */
   force: number
   level: number
   equipScore: number

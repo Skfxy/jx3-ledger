@@ -25,7 +25,10 @@ const STYLES: Record<string, SchoolStyle> = {
   衍天宗: { short: '衍', color: '#5a5fa8' },
   药宗: { short: '药', color: '#6aa84f' },
   万灵山庄: { short: '灵', color: '#b06a4a' },
-  刀宗: { short: '宗', color: '#6b7a8a' }
+  刀宗: { short: '宗', color: '#6b7a8a' },
+  段氏: { short: '段', color: '#7a8f4a' },
+  无相楼: { short: '相', color: '#a05a7a' },
+  明教: { short: '明', color: '#c0632f' }
 }
 
 const FALLBACK: SchoolStyle = { short: '？', color: '#909399' }
