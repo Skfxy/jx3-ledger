@@ -1,4 +1,6 @@
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, watch } from 'node:fs'
+import type { FSWatcher } from 'node:fs'
+import { dirname } from 'node:path'
 import {
   isRaidStart,
   isSettleSignal,
@@ -22,15 +24,18 @@ import type {
 } from '@main/services/chatlog-parse'
 import { SelfIdentity } from '@main/services/chatlog-identity'
 import type { SelfName } from '@main/services/chatlog-identity'
-import { characterKeyOf, dbMtime, listChatDbs, readChatMaxTime, readChatRowsSince } from '@main/services/chatlog-reader'
+import { characterKeyOf, dbSignature, listChatDbs, readChatRowsSince, readChatRowsStable } from '@main/services/chatlog-reader'
 import type { ChatRow } from '@main/services/chatlog-reader'
 
 /**
  * 聊天记录监听。
  *
- * 为什么是轮询而不是 fs.watch：
- * 游戏用的是 SQLite（WAL），写入不一定触发可靠的目录事件；而我们要的只是「有没有新行」，
- * 每 1.5 秒问一次 `MAX(time)` 比订阅事件稳得多，21 MB 的库实测毫秒级，对帧数没有影响。
+ * 触发方式是「目录事件唤醒 + 轮询兜底」：
+ * - 每个角色的 `userdata/chat_log` 目录挂 fs.watch，文件一动就 80ms 防抖后跑一轮
+ *   （事件只负责"叫醒"，不信任事件内容——Windows 上改名/写入的语义五花八门）；
+ * - 每 1.5 秒的轮询保留作兜底，fs.watch 建不起来或报错时自动退回纯轮询；
+ * - 每个文件记签名（大小 + mtime），签名没变不读库；
+ * - 读库前后各校验一次文件签名，期间被游戏改写就丢弃本轮、下一轮重读。
  *
  * 三条纪律：
  * 1. 只读。原库永远以只读方式打开，打不开就复制副本读副本。
@@ -47,16 +52,45 @@ export type ChatSignal =
       file: string
       time: number
       settlement: Settlement
+      text?: string
     }
-  | { kind: 'trade'; characterKey: string; file: string; time: number; trade: Trade }
-  | { kind: 'money-gain'; characterKey: string; file: string; time: number; cents: number }
-  | { kind: 'auction-start'; characterKey: string; file: string; time: number; auction: AuctionStart }
-  | { kind: 'subsidy'; characterKey: string; file: string; time: number; subsidy: Subsidy }
-  | { kind: 'raid-name'; characterKey: string; file: string; time: number; dungeon: DungeonRef }
+  | { kind: 'trade'; characterKey: string; file: string; time: number; trade: Trade; text?: string }
+  | {
+      kind: 'money-gain'
+      characterKey: string
+      file: string
+      time: number
+      cents: number
+      text?: string
+    }
+  | {
+      kind: 'auction-start'
+      characterKey: string
+      file: string
+      time: number
+      auction: AuctionStart
+      text?: string
+    }
+  | {
+      kind: 'subsidy'
+      characterKey: string
+      file: string
+      time: number
+      subsidy: Subsidy
+      text?: string
+    }
+  | {
+      kind: 'raid-name'
+      characterKey: string
+      file: string
+      time: number
+      dungeon: DungeonRef
+      text?: string
+    }
   /** 进本：`目前队伍分配模式为：拍团分配。` —— 新一场的开始 */
-  | { kind: 'raid-start'; characterKey: string; file: string; time: number }
+  | { kind: 'raid-start'; characterKey: string; file: string; time: number; text?: string }
   /** 结算信号（发工资提示 / 发起收入分配），随后的到账才收口 */
-  | { kind: 'settle-request'; characterKey: string; file: string; time: number }
+  | { kind: 'settle-request'; characterKey: string; file: string; time: number; text?: string }
   /** 本角色实付：`你花费[1金砖]购买了[元元衣·霸刀]` */
   | {
       kind: 'self-purchase'
@@ -64,6 +98,7 @@ export type ChatSignal =
       file: string
       time: number
       purchase: SelfPurchase
+      text?: string
     }
   /** 探测到当前登录的角色（首次或变更） */
   | { kind: 'identity'; characterKey: string; file: string; time: number; self: SelfName }
@@ -89,12 +124,15 @@ export class ChatlogWatcher {
   private readonly pageSize: number
   /** 文件 → 已处理到的时间（秒） */
   private cursors = new Map<string, number>()
-  /** 文件 → 上次看到的 mtime，没变的文件直接跳过 */
-  private mtimes = new Map<string, number>()
+  /** 文件 → 已处理完的文件签名（大小:mtime） */
+  private signatures = new Map<string, string>()
+  /** chat_log 目录 → fs.watch 句柄 */
+  private watchers = new Map<string, FSWatcher>()
+  private wakeTimer: NodeJS.Timeout | null = null
   private timer: NodeJS.Timeout | null = null
   private dataDir: string | null = null
 
-  readonly stats = { polls: 0, files: 0, rows: 0, signals: 0 }
+  readonly stats = { polls: 0, files: 0, rows: 0, signals: 0, watchWakes: 0, unstable: 0 }
   /** 本角色探测；每个角色 key 各自独立，换角色不会串 */
   private readonly identity = new SelfIdentity()
 
@@ -116,8 +154,8 @@ export class ChatlogWatcher {
     const since = Math.floor((Date.now() - this.backfillMs) / 1000)
     for (const ref of listChatDbs(dataDir)) {
       this.cursors.set(ref.file, since)
-      this.mtimes.set(ref.file, 0)
     }
+    this.syncWatches()
     this.timer = setInterval(() => this.pollOnce(), this.pollMs)
     // 启动即跑一轮，别等到下一次 tick
     this.pollOnce()
@@ -128,42 +166,112 @@ export class ChatlogWatcher {
       clearInterval(this.timer)
       this.timer = null
     }
+    if (this.wakeTimer) {
+      clearTimeout(this.wakeTimer)
+      this.wakeTimer = null
+    }
+    for (const watcher of this.watchers.values()) {
+      try {
+        watcher.close()
+      } catch {
+        // 已经关掉就跳过
+      }
+    }
+    this.watchers.clear()
     this.cursors.clear()
-    this.mtimes.clear()
+    this.signatures.clear()
     this.dataDir = null
   }
 
-  /** 手动跑一轮；返回本轮新增的行数（测试与"立即刷新"都用它） */
-  pollOnce(): number {
+  /** 给每个角色的 chat_log 目录挂 fs.watch；建不起来就静默退回轮询 */
+  private syncWatches(): void {
+    if (!this.dataDir) return
+    const dirs = new Set(listChatDbs(this.dataDir).map((ref) => dirname(ref.file)))
+
+    for (const [dir, watcher] of this.watchers) {
+      if (dirs.has(dir)) continue
+      try {
+        watcher.close()
+      } catch {
+        // 忽略
+      }
+      this.watchers.delete(dir)
+    }
+
+    for (const dir of dirs) {
+      if (this.watchers.has(dir)) continue
+      try {
+        const watcher = watch(dir, { persistent: false }, () => this.schedulePoll())
+        watcher.on('error', () => {
+          // 目录被删/句柄失效：摘掉它，轮询兜底继续工作
+          try {
+            watcher.close()
+          } catch {
+            // 忽略
+          }
+          this.watchers.delete(dir)
+        })
+        watcher.unref?.()
+        this.watchers.set(dir, watcher)
+      } catch {
+        // Windows 目录受限或目录刚消失：本轮不挂，靠 1.5s 轮询
+      }
+    }
+  }
+
+  /** 目录事件防抖：一波写入只跑一轮 */
+  private schedulePoll(): void {
+    if (this.wakeTimer) return
+    this.wakeTimer = setTimeout(() => {
+      this.wakeTimer = null
+      this.stats.watchWakes += 1
+      this.pollOnce()
+    }, 80)
+    this.wakeTimer.unref?.()
+  }
+
+  /**
+   * 手动跑一轮；返回本轮新增的行数（测试与"立即刷新"都用它）。
+   * force=true 时忽略签名，把所有库都重读一遍（游戏退出后的最后补扫用）。
+   */
+  pollOnce(force = false): number {
     if (!this.dataDir) return 0
     this.stats.polls += 1
     let added = 0
+    this.syncWatches()
 
     for (const ref of listChatDbs(this.dataDir)) {
-      const mtime = dbMtime(ref.file)
-      const previous = this.mtimes.get(ref.file) ?? 0
-      const known = this.cursors.has(ref.file)
-      if (!known) {
-        // 新出现的角色目录：从回看窗口开始，别漏掉刚登录那一段
+      const signature = dbSignature(ref.file)
+      if (!signature) continue
+      if (!force && this.signatures.get(ref.file) === signature) continue
+
+      if (!this.cursors.has(ref.file)) {
+        // 新出现的角色目录（或新库）：从回看窗口开始，别漏掉刚登录那一段
         this.cursors.set(ref.file, Math.floor((Date.now() - this.backfillMs) / 1000))
       }
-      // 文件没动过就跳过（首次仍要读，因为游标是回看窗口）
-      if (mtime === previous && previous !== 0) continue
-      this.mtimes.set(ref.file, mtime)
       this.stats.files += 1
 
-      added += this.drain(ref.file, ref.characterKey)
+      const result = this.drain(ref.file, ref.characterKey)
+      added += result.added
+      if (result.complete) {
+        this.signatures.set(ref.file, signature)
+      } else {
+        // 读取期间文件变了：不记签名，下一轮重读
+        this.signatures.delete(ref.file)
+        this.stats.unstable += 1
+      }
     }
 
     return added
   }
 
-  /** 把某个文件从游标位置读干净（分页拉，直到没有新行） */
-  private drain(file: string, characterKey: string): number {
+  /** 把某个文件从游标位置读干净（分页拉，直到没有新行）；文件在读取期间被改写则返回 complete=false */
+  private drain(file: string, characterKey: string): { added: number; complete: boolean } {
     let total = 0
     for (;;) {
       const since = this.cursors.get(file) ?? 0
-      const rows = readChatRowsSince(file, since, this.pageSize)
+      const { stable, rows } = readChatRowsStable(file, since, this.pageSize)
+      if (!stable) return { added: total, complete: false }
       if (rows.length === 0) break
       for (const row of rows) {
         this.cursors.set(file, row.time)
@@ -173,10 +281,7 @@ export class ChatlogWatcher {
       this.stats.rows += rows.length
       if (rows.length < this.pageSize) break
     }
-    // 游标推到库里的最大时间，避免同一秒内的重复读取
-    const maxTime = readChatMaxTime(file)
-    if (maxTime > (this.cursors.get(file) ?? 0)) this.cursors.set(file, maxTime)
-    return total
+    return { added: total, complete: true }
   }
 
   private emit(characterKey: string, file: string, row: ChatRow): void {
@@ -193,19 +298,19 @@ export class ChatlogWatcher {
     if (self) push({ kind: 'identity', characterKey, file, time, self })
 
     if (isSettleSignal(text)) {
-      push({ kind: 'settle-request', characterKey, file, time })
+      push({ kind: 'settle-request', characterKey, file, time, text })
       return
     }
 
     if (isRaidStart(text)) {
-      push({ kind: 'raid-start', characterKey, file, time })
+      push({ kind: 'raid-start', characterKey, file, time, text })
       return
     }
 
     // 旧库（12-14 20:03 之前）的结算广播，新库已不可得
     const settlement = parseSettlement(text)
     if (settlement) {
-      push({ kind: 'settlement', characterKey, file, time, settlement })
+      push({ kind: 'settlement', characterKey, file, time, settlement, text })
       return
     }
 
@@ -213,7 +318,7 @@ export class ChatlogWatcher {
     if (type === 'MSG_SYS') {
       const purchase = parseSelfPurchase(text)
       if (purchase) {
-        push({ kind: 'self-purchase', characterKey, file, time, purchase })
+        push({ kind: 'self-purchase', characterKey, file, time, purchase, text })
         return
       }
     }
@@ -224,33 +329,33 @@ export class ChatlogWatcher {
       parseDungeonFromVault(text) ??
       parseDungeonFromAllocation(text)
     if (dungeon) {
-      push({ kind: 'raid-name', characterKey, file, time, dungeon })
+      push({ kind: 'raid-name', characterKey, file, time, dungeon, text })
       return
     }
 
     if (type === 'MSG_MONEY') {
       const cents = parseMoneyGain(text)
       if (cents !== null) {
-        push({ kind: 'money-gain', characterKey, file, time, cents })
+        push({ kind: 'money-gain', characterKey, file, time, cents, text })
         return
       }
     }
 
     const trade = parseTrade(text)
     if (trade) {
-      push({ kind: 'trade', characterKey, file, time, trade })
+      push({ kind: 'trade', characterKey, file, time, trade, text })
       return
     }
 
     const auction = parseAuctionStart(text)
     if (auction) {
-      push({ kind: 'auction-start', characterKey, file, time, auction })
+      push({ kind: 'auction-start', characterKey, file, time, auction, text })
       return
     }
 
     const subsidy = parseSubsidy(text)
     if (subsidy) {
-      push({ kind: 'subsidy', characterKey, file, time, subsidy })
+      push({ kind: 'subsidy', characterKey, file, time, subsidy, text })
     }
   }
 }

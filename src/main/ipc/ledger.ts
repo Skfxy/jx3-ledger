@@ -12,6 +12,7 @@ import type {
   LedgerSummary,
   ManualRaidResult,
   PendingCharacter,
+  RaidDetailData,
   RaidDetailRow,
   RaidExpenses,
   RaidFilter,
@@ -20,12 +21,8 @@ import type {
 } from '@shared/types'
 import { getDatabaseHandle } from '@main/database/runtime'
 import { createManualRaid, getLedgerSummary, listRaids } from '@main/services/ledger-store'
-import {
-  listRaidExpenses,
-  queryCharacters,
-  queryRaids,
-  queryStatistics
-} from '@main/services/ledger-query'
+import { listRaidExpenses, queryCharacters, queryRaids, queryStatistics } from '@main/services/ledger-query'
+import { queryRaidDetail } from '@main/services/raid-detail'
 import {
   adjustRaidTotals,
   listRaidDetails,
@@ -179,6 +176,17 @@ export function registerLedgerIpc(): void {
     } catch (error) {
       console.error('[ledger] 读取明细失败:', error)
       return []
+    }
+  })
+
+  ipcMain.handle(IPC.LEDGER_RAID_DETAIL, (_event, raidId: unknown): RaidDetailData | null => {
+    const db = getDatabaseHandle()?.db
+    if (!db || !isId(raidId)) return null
+    try {
+      return queryRaidDetail(db, raidId)
+    } catch (error) {
+      console.error('[ledger] 读取场次详情失败:', error)
+      return null
     }
   })
 

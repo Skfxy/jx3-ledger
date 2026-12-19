@@ -414,7 +414,65 @@ export interface LaunchSettings {
   reason?: string
 }
 
-/** 场次的明细行：掉落与收支合成一条时间线，供拆分对话框勾选 */
+/** 聊天记录流水线诊断：回答「为什么这一场没记上」的只读计数 */
+export interface ChatlogDiagnostics {
+  running: boolean
+  polls: number
+  filesRead: number
+  rowsRead: number
+  signals: number
+  watchWakes: number
+  unstable: number
+  applied: number
+  skippedByReason: Record<string, number>
+  lastSignalAt: string | null
+  lastError: string | null
+  lastErrorAt: string | null
+}
+
+/** 场次详情里的一条收支 */
+export interface RaidDetailAccountRow {
+  id: number
+  direction: AccountDirection
+  kind: string
+  amount: number
+  occurredAt: string | null
+}
+
+/** 场次详情里的一条聊天来源原文 */
+export interface RaidDetailSource {
+  id: number
+  kind: 'settle' | 'income' | 'purchase' | 'dungeon'
+  occurredAt: string | null
+  text: string
+}
+
+/** 场次详情页数据：标题 + 三指标 + 收支明细 + 聊天来源时间线 */
+export interface RaidDetailData {
+  id: number
+  character: string
+  server: string
+  xinfa: string
+  dungeon: string
+  difficulty: string
+  /** 推断人数（明细里出现过的角色去重） */
+  playerCount: number
+  income: number
+  expense: number
+  net: number
+  startedAt: string
+  endedAt: string
+  note: string
+  status: RaidStatus
+  source: RaidSource
+  includeInStats: boolean
+  accounts: RaidDetailAccountRow[]
+  sources: RaidDetailSource[]
+}
+
+/**
+ * 场次的明细行：掉落与收支合成一条时间线，供拆分对话框勾选
+ */
 export interface RaidDetailRow {
   /** 来自哪张表，拆分时按它回写 */
   kind: 'loot' | 'account'

@@ -40,6 +40,10 @@ export const IPC = {
   LEDGER_CHANGED: 'ledger:changed',
   /** 账本：一场副本的明细（掉落 + 收支），拆分对话框用 */
   LEDGER_RAID_DETAILS: 'ledger:raid-details',
+  /** 账本：场次详情页（标题 + 指标 + 收支 + 聊天来源时间线） */
+  LEDGER_RAID_DETAIL: 'ledger:raid-detail',
+  /** 诊断：聊天记账流水线计数（只读） */
+  DIAGNOSTICS_CHATLOG: 'diagnostics:chatlog',
   /** 账本：一场里本角色买下的东西（支出下钻，E02-S3） */
   LEDGER_RAID_EXPENSES: 'ledger:raid-expenses',
   /** 账本：合并两场 */

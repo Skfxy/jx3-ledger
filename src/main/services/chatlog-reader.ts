@@ -79,6 +79,20 @@ export function dbMtime(file: string): number {
   }
 }
 
+/**
+ * 文件签名：大小 + mtime。大小也进来，是因为文件在同一毫秒内被改写后
+ * mtime 可能不变，而大小会变；签名相同才认为"没动过"。
+ * 拿不到返回空串。
+ */
+export function dbSignature(file: string): string {
+  try {
+    const info = statSync(file)
+    return `${info.size}:${info.mtimeMs}`
+  } catch {
+    return ''
+  }
+}
+
 interface Handle {
   db: Database.Database
   dispose: () => void
@@ -185,6 +199,23 @@ export function readChatRowsSince(file: string, sinceTime: number, limit = 5000)
   } finally {
     handle.dispose()
   }
+}
+
+/**
+ * 带前后校验的增量读取：读之前和读完之后各取一次文件签名，
+ * 期间游戏改写了库（签名变了）就标记 `stable: false`，调用方丢弃本轮结果、下一轮重读，
+ * 避免把半写状态的库读进账本。
+ */
+export function readChatRowsStable(
+  file: string,
+  sinceTime: number,
+  limit = 5000
+): { stable: boolean; rows: ChatRow[] } {
+  const before = dbSignature(file)
+  if (!before) return { stable: false, rows: [] }
+  const rows = readChatRowsSince(file, sinceTime, limit)
+  const after = dbSignature(file)
+  return { stable: before === after, rows }
 }
 
 /** 角色层 key：`<dataDir>/<key>/userdata/chat_log/x.v2.db` → `<key>` */

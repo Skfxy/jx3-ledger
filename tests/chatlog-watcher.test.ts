@@ -156,6 +156,74 @@ describe('ChatlogWatcher', () => {
   })
 })
 
+describe('事件唤醒、强制补扫与原文携带', () => {
+  it('fs.watch 文件变动会唤醒一轮（不靠轮询）', async () => {
+    const { dataDir, file } = makeDataDir()
+    const now = Math.floor(Date.now() / 1000) - 60
+    append(file, [{ hash: 1, type: 'MSG_SYS', time: now, text: '无关消息' }])
+
+    const signals: ChatSignal[] = []
+    const watcher = new ChatlogWatcher({ onSignal: (signal) => signals.push(signal), pollMs: 999999 })
+    try {
+      watcher.start(dataDir)
+      append(file, [{ hash: 2, type: 'MSG_MONEY', time: now + 10, text: '你获得：100000。' }])
+
+      // 等目录事件防抖（80ms）后触发；轮询间隔是 999999ms，不可能是轮询读到的
+      const deadline = Date.now() + 1500
+      while (signals.length === 0 && Date.now() < deadline) {
+        await new Promise((resolveWait) => setTimeout(resolveWait, 30))
+      }
+      expect(signals.map((signal) => signal.kind)).toEqual(['money-gain'])
+      expect(signals[0].text).toBe('你获得：100000。')
+      expect(watcher.stats.watchWakes).toBeGreaterThan(0)
+    } finally {
+      watcher.stop()
+    }
+  })
+
+  it('force=true 忽略签名，重读后只报游标之后的新行', () => {
+    const { dataDir, file } = makeDataDir()
+    const now = Math.floor(Date.now() / 1000) - 60
+    append(file, [{ hash: 1, type: 'MSG_SYS', time: now, text: '无关消息' }])
+
+    const signals: ChatSignal[] = []
+    const watcher = new ChatlogWatcher({ onSignal: (signal) => signals.push(signal), pollMs: 999999 })
+    try {
+      watcher.start(dataDir)
+      append(file, [{ hash: 2, type: 'MSG_MONEY', time: now + 5, text: '你获得：200000。' }])
+      // 先普通跑一轮把签名记下来
+      watcher.pollOnce()
+      const normalRuns = watcher.stats.files
+      // 再强制一轮：files 计数会增加（说明忽略签名又读了一次），但游标没动不会重复报
+      watcher.pollOnce(true)
+      expect(watcher.stats.files).toBeGreaterThan(normalRuns)
+      expect(signals.filter((signal) => signal.kind === 'money-gain')).toHaveLength(1)
+    } finally {
+      watcher.stop()
+    }
+  })
+
+  it('快照的 text 会带在信号上（来源留档用）', () => {
+    const { dataDir, file } = makeDataDir()
+    const now = Math.floor(Date.now() / 1000) - 60
+    append(file, [
+      { hash: 1, type: 'MSG_SYS', time: now, text: '你花费[3000金]购买了[凌峦囊]。' },
+      { hash: 2, type: 'MSG_MONEY', time: now + 5, text: '你获得：1688800。' }
+    ])
+    const signals: ChatSignal[] = []
+    const watcher = new ChatlogWatcher({ onSignal: (signal) => signals.push(signal), pollMs: 999999 })
+    try {
+      watcher.start(dataDir)
+      expect(signals.map((signal) => signal.text)).toEqual([
+        '你花费[3000金]购买了[凌峦囊]。',
+        '你获得：1688800。'
+      ])
+    } finally {
+      watcher.stop()
+    }
+  })
+})
+
 describe('collectSettlements', () => {
 
   it('collectSettlements 能把历史场次一次读出来', () => {

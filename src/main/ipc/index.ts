@@ -1,5 +1,6 @@
 import { registerAppIpc } from './app'
 import { registerConfigIpc } from './config'
+import { registerDiagnosticsIpc } from './diagnostics'
 import { registerLedgerIpc } from './ledger'
 import { registerLogIpc } from './log'
 import { registerReportIpc } from './report'
@@ -14,6 +15,7 @@ import { registerWindowIpc } from './window'
 export function registerIpc(): void {
   registerAppIpc()
   registerConfigIpc()
+  registerDiagnosticsIpc()
   registerLedgerIpc()
   registerLogIpc()
   registerReportIpc()

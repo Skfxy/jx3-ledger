@@ -5,10 +5,12 @@ import Database from 'better-sqlite3'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   characterKeyOf,
+  dbSignature,
   listChatDbs,
   readChatInfo,
   readChatMaxTime,
-  readChatRowsSince
+  readChatRowsSince,
+  readChatRowsStable
 } from '@main/services/chatlog-reader'
 
 /** 真机库的结构（简化到我们真正读的三列 + ChatInfo） */
@@ -114,6 +116,46 @@ describe('增量读取', () => {
     writeFileSync(bad, 'not a sqlite file')
     expect(readChatMaxTime(bad)).toBe(0)
     expect(readChatRowsSince(bad, 0)).toEqual([])
+  })
+})
+
+describe('文件签名与稳定性校验', () => {
+  it('签名由大小 + mtime 组成，文件变了签名就变', () => {
+    const dataDir = makeDataDir()
+    const file = join(dataDir, 'k@zhcn_hd', 'userdata', 'chat_log', 'c.v2.db')
+    makeDb(file, [{ hash: 1, type: 'MSG_SYS', time: 100, text: 'a' }])
+    const before = dbSignature(file)
+    expect(before).not.toBe('')
+
+    // 追加一条，文件大小/内容变了，签名必须变
+    const db = new Database(file)
+    db.prepare('INSERT INTO ChatLog(hash, type, time, talker, text, msg) VALUES (?, ?, ?, ?, ?, ?)').run(
+      2,
+      'MSG_SYS',
+      200,
+      '',
+      'b',
+      'b'
+    )
+    db.close()
+    expect(dbSignature(file)).not.toBe(before)
+    expect(dbSignature(join(dataDir, '不存在.db'))).toBe('')
+  })
+
+  it('readChatRowsStable 文件没动时 stable=true 并返回新行', () => {
+    const dataDir = makeDataDir()
+    const file = join(dataDir, 'k@zhcn_hd', 'userdata', 'chat_log', 'c.v2.db')
+    makeDb(file, [
+      { hash: 1, type: 'MSG_SYS', time: 100, text: 'a' },
+      { hash: 2, type: 'MSG_SYS', time: 200, text: 'b' }
+    ])
+    const result = readChatRowsStable(file, 150)
+    expect(result.stable).toBe(true)
+    expect(result.rows.map((row) => row.text)).toEqual(['b'])
+  })
+
+  it('readChatRowsStable 文件不存在时 stable=false', () => {
+    expect(readChatRowsStable(join(tmpdir(), '不存在-x9.db'), 0)).toEqual({ stable: false, rows: [] })
   })
 })
 

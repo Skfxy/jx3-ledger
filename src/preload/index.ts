@@ -4,6 +4,7 @@ import type {
   AppInfo,
   CharacterRow,
   CharacterSchoolResult,
+  ChatlogDiagnostics,
   ConfigSummary,
   EnvReportResult,
   EditLogEntry,
@@ -20,6 +21,7 @@ import type {
   ManualRaidInput,
   ManualRaidResult,
   PendingCharacter,
+  RaidDetailData,
   RaidDetailRow,
   RaidExpenses,
   RaidFilter,
@@ -91,6 +93,9 @@ const api = {
     /** 一场副本的明细（掉落 + 收支），拆分对话框用 */
     raidDetails: (raidId: number): Promise<RaidDetailRow[]> =>
       ipcRenderer.invoke(IPC.LEDGER_RAID_DETAILS, raidId),
+    /** 场次详情页：标题 + 指标 + 收支 + 聊天来源时间线 */
+    raidDetail: (raidId: number): Promise<RaidDetailData | null> =>
+      ipcRenderer.invoke(IPC.LEDGER_RAID_DETAIL, raidId),
     /** 一场里本角色买下的东西，账本列表的支出下钻用 */
     expenses: (raidId: number): Promise<RaidExpenses> =>
       ipcRenderer.invoke(IPC.LEDGER_RAID_EXPENSES, raidId),
@@ -125,6 +130,10 @@ const api = {
     /** 统计总览 + 按副本 / 按角色 / 按月；`from`/`to` 与账本筛选同义 */
     overview: (filter?: Pick<RaidFilter, 'from' | 'to'>): Promise<StatisticsData> =>
       ipcRenderer.invoke(IPC.STATS_OVERVIEW, filter ?? {})
+  },
+  diagnostics: {
+    /** 聊天记账流水线计数（只读） */
+    chatlog: (): Promise<ChatlogDiagnostics> => ipcRenderer.invoke(IPC.DIAGNOSTICS_CHATLOG)
   },
   log: {
     /** 把一条错误交给主进程落盘，返回日志文件路径 */

@@ -423,6 +423,10 @@ const emptyText = computed(() => {
 function goSetup(): void {
   void router.push('/setup')
 }
+
+function goRaidDetail(row: LedgerRowData): void {
+  void router.push(`/raid/${row.id}`)
+}
 </script>
 
 <template>
@@ -678,6 +682,12 @@ function goSetup(): void {
             <span class="source-tag" :class="row.source === 'manual' ? 'is-manual' : ''">
               {{ sourceText(row) }}
             </span>
+          </template>
+        </el-table-column>
+
+        <el-table-column label="详情" width="62" align="center">
+          <template #default="{ row }">
+            <el-button link type="primary" size="small" @click="goRaidDetail(row)">查看</el-button>
           </template>
         </el-table-column>
       </el-table>

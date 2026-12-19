@@ -4,6 +4,7 @@ import { APP_ID } from '@shared/constants'
 import { registerIpc } from '@main/ipc'
 import { initFloatBall } from '@main/ipc/window'
 import { notifyLedgerChanged } from '@main/ipc/ledger'
+import { emptyChatlogDiagnostics, setChatlogDiagnosticsProvider } from '@main/ipc/diagnostics'
 import {
   createMainWindow,
   isTrayAvailable,
@@ -98,12 +99,20 @@ app.whenReady().then(() => {
     console.warn('[shortcut] Ctrl+Alt+J 注册失败，可能已被其他程序占用')
   }
 
-  // 游戏进程轮询：只用来提示，不参与记账
+  // 游戏进程轮询：提示用户已进游戏；退出时对聊天库做一次强制补扫，把下线前最后几秒补齐
   startGamePolling({
     onRunningChange: (running) => {
-      if (!running) return
-      console.info('[game-process] 检测到剑网三已启动')
-      notifyGameStarted()
+      if (running) {
+        console.info('[game-process] 检测到剑网三已启动')
+        notifyGameStarted()
+        return
+      }
+      // 游戏退出：文件签名可能停在最后一刻，强制重读所有聊天库（忽略签名去重）
+      try {
+        chatlogIngest?.pollOnce(true)
+      } catch (error) {
+        logError('chatlog-ingest', error)
+      }
     }
   })
 
@@ -146,6 +155,7 @@ app.whenReady().then(() => {
           schoolSync?.syncNow()
         }
       })
+      setChatlogDiagnosticsProvider(() => chatlogIngest?.diagnostics() ?? emptyChatlogDiagnostics())
 
       // 启动补偿：工具没开时打的副本，这次启动补回来。
       // 异步、限流，绝不挡首屏——补偿的价值是"最终补上"，不是"立刻补上"。

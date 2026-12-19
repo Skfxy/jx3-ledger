@@ -7,7 +7,13 @@ import { useAppStore } from '@renderer/stores/app'
 import PageShell from '@renderer/components/PageShell.vue'
 import GameDirDialog from '@renderer/components/GameDirDialog.vue'
 import { GAME_DIR_ERROR_TEXT } from '@renderer/utils/game-dir-messages'
-import type { DatabaseStatus, EnvReportResult, ErrorLogInfo, GameDir } from '@shared/types'
+import type {
+  ChatlogDiagnostics,
+  DatabaseStatus,
+  EnvReportResult,
+  ErrorLogInfo,
+  GameDir
+} from '@shared/types'
 
 type ReportOk = Extract<EnvReportResult, { ok: true }>
 
@@ -259,8 +265,61 @@ async function onFloatBallToggle(value: string | number | boolean): Promise<void
   }
 }
 
+/** 聊天记账流水线诊断：只读计数，回答「这一场为什么没记上」 */
+const chatlogDiag = ref<ChatlogDiagnostics | null>(null)
+
+async function loadChatlogDiag(): Promise<void> {
+  try {
+    chatlogDiag.value = await window.electronAPI.diagnostics.chatlog()
+  } catch (error) {
+    console.error('[diagnostics] 读取聊天记账诊断失败', error)
+  }
+}
+
+const skipReasonText: Record<string, string> = {
+  buffered: '已缓存等结算',
+  'no-session': '不在场次内',
+  'no-pending': '没有待结算信号',
+  'too-late': '到账超出等待窗口',
+  'name-only': '只看到副本名',
+  'no-db': '数据库未就绪',
+  'already-settled': '本场已结算',
+  'tail-expired': '结算后尾巴窗口已过',
+  'no-raid': '找不到对应场次',
+  'zero-gold': '金额为 0'
+}
+
+const chatlogDiagRows = computed(() => {
+  const diag = chatlogDiag.value
+  if (!diag) return []
+  return [
+    { label: '监听状态', value: diag.running ? '运行中' : '未启动（未配置游戏目录或已停止）' },
+    { label: '轮询 / 事件唤醒', value: `${diag.polls} 次 / ${diag.watchWakes} 次` },
+    { label: '读取文件 / 消息行', value: `${diag.filesRead} 个 / ${diag.rowsRead} 行` },
+    { label: '识别信号 / 已落账', value: `${diag.signals} 条 / ${diag.applied} 次` },
+    { label: '读取期间文件变动重试', value: `${diag.unstable} 次` },
+    {
+      label: '跳过原因',
+      value:
+        Object.keys(diag.skippedByReason).length === 0
+          ? '无'
+          : Object.entries(diag.skippedByReason)
+              .map(([reason, count]) => `${skipReasonText[reason] ?? reason} × ${count}`)
+              .join('，')
+    },
+    { label: '最近一次信号', value: diag.lastSignalAt ? dayjs(diag.lastSignalAt).format('MM-DD HH:mm:ss') : '还没有' },
+    {
+      label: '最近一次错误',
+      value: diag.lastError
+        ? `${diag.lastErrorAt ? dayjs(diag.lastErrorAt).format('MM-DD HH:mm:ss') + ' · ' : ''}${diag.lastError}`
+        : '无'
+    }
+  ]
+})
+
 onMounted(() => {
   void loadLogInfo()
+  void loadChatlogDiag()
   void appStore.loadLaunchSettings()
   void loadFloatBall()
 })
@@ -453,6 +512,24 @@ onMounted(() => {
           <span class="note">{{ row.desc }}</span>
         </div>
       </div>
+    </section>
+
+    <section class="block">
+      <div class="block-head">
+        <h3 class="block-title">聊天记账流水线</h3>
+        <el-button size="small" @click="loadChatlogDiag">刷新</el-button>
+      </div>
+
+      <p class="note">
+        只读计数：轮询与事件唤醒次数、读了多少消息、识别到多少信号、为什么跳过。遇到「这一场没记上」先看这里。
+      </p>
+
+      <el-descriptions :column="1" border size="small" class="dir-info">
+        <el-descriptions-item v-for="row in chatlogDiagRows" :key="row.label" :label="row.label">
+          <span class="selectable">{{ row.value }}</span>
+        </el-descriptions-item>
+        <el-descriptions-item v-if="chatlogDiagRows.length === 0" label="状态">读取中…</el-descriptions-item>
+      </el-descriptions>
     </section>
 
     <section class="block">

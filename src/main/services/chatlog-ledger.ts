@@ -49,6 +49,13 @@ interface BufferedPurchase {
   item: string
   gold: number
   time: number
+  text?: string
+}
+
+interface ChatSourceEntry {
+  kind: 'settle' | 'income' | 'purchase' | 'dungeon'
+  time: number
+  text: string
 }
 
 /** 一个角色的当前场次 */
@@ -56,9 +63,13 @@ interface RaidSession {
   startedAt: number
   lastAt: number
   dungeon: DungeonRef | null
+  /** 副本名信号对应的聊天原文（来源留档用） */
+  dungeonSource: { time: number; text: string } | null
   purchases: BufferedPurchase[]
   /** 收到结算信号的时间；到账必须落在它之后 */
   pendingAt: number | null
+  /** 结算信号（发工资/发起分配）的聊天原文 */
+  settleText: string | null
   /** 等多久的到账：新库 180 秒，旧库的底薪广播留 600 秒（实测到账在 4 分钟后） */
   pendingWait: number
   /** 已收口的那条 raids.id；收了口还要接一段「尾巴支出」 */
@@ -82,7 +93,10 @@ const DUNGEON_ADOPT_SECONDS = 6 * 3600
 export class ChatlogLedger {
   private readonly sessions = new Map<string, RaidSession>()
   /** 最近一次看到的副本名，用于补齐「没抓到进本消息」的场次 */
-  private readonly lastDungeon = new Map<string, { dungeon: DungeonRef; time: number }>()
+  private readonly lastDungeon = new Map<
+    string,
+    { dungeon: DungeonRef; time: number; text?: string }
+  >()
 
   constructor(private readonly options: ChatlogLedgerOptions) {}
 
@@ -95,11 +109,16 @@ export class ChatlogLedger {
       }
 
       case 'raid-name': {
-        this.lastDungeon.set(signal.characterKey, { dungeon: signal.dungeon, time: signal.time })
+        this.lastDungeon.set(signal.characterKey, {
+          dungeon: signal.dungeon,
+          time: signal.time,
+          text: signal.text
+        })
         const session = this.liveSession(signal.characterKey, signal.time)
         if (!session) return { action: 'skipped', reason: 'name-only' }
         if (!session.dungeon || signal.dungeon.rank > session.dungeon.rank) {
           session.dungeon = signal.dungeon
+          session.dungeonSource = signal.text ? { time: signal.time, text: signal.text } : null
         }
         return { action: 'skipped', reason: 'buffered' }
       }
@@ -115,7 +134,7 @@ export class ChatlogLedger {
           }
           if (session.raidId === null) return { action: 'skipped', reason: 'no-raid' }
           if (signal.purchase.gold <= 0) return { action: 'skipped', reason: 'zero-gold' }
-          this.insertExpense(session.raidId, signal.purchase, signal.time, signal.characterKey)
+          this.insertExpense(session.raidId, signal.purchase, signal.time, signal.characterKey, signal.text)
           return { action: 'updated', raidId: session.raidId, reason: 'tail-expense' }
         }
 
@@ -123,7 +142,8 @@ export class ChatlogLedger {
         session.purchases.push({
           item: signal.purchase.item,
           gold: signal.purchase.gold,
-          time: signal.time
+          time: signal.time,
+          text: signal.text
         })
         return { action: 'skipped', reason: 'buffered' }
       }
@@ -132,6 +152,7 @@ export class ChatlogLedger {
         const session = this.liveSession(signal.characterKey, signal.time) ?? this.startSession(signal.characterKey, signal.time)
         session.pendingAt = signal.time
         session.pendingWait = SETTLE_WAIT_SECONDS
+        session.settleText = signal.text ?? null
         return { action: 'skipped', reason: 'waiting-money' }
       }
 
@@ -143,7 +164,14 @@ export class ChatlogLedger {
           return { action: 'skipped', reason: 'too-late' }
         }
         // 单位是分
-        return this.settle(signal.characterKey, session, Math.round(signal.cents / 100), signal.time, signal.file)
+        return this.settle(
+          signal.characterKey,
+          session,
+          Math.round(signal.cents / 100),
+          signal.time,
+          signal.file,
+          signal.text
+        )
       }
 
       // 旧库（12-14 20:03 之前）的团长广播：只当作"这就要发钱了"的预告，
@@ -154,6 +182,7 @@ export class ChatlogLedger {
         if (session.finalizedAt !== null) return { action: 'skipped', reason: 'already-settled' }
         session.pendingAt = signal.time
         session.pendingWait = LEGACY_WAIT_SECONDS
+        session.settleText = signal.text ?? null
         return { action: 'skipped', reason: 'waiting-money' }
       }
 
@@ -188,6 +217,7 @@ export class ChatlogLedger {
     const usable = adopted && time - adopted.time <= DUNGEON_ADOPT_SECONDS ? adopted : null
     const session = newSession(usable ? usable.time : time)
     session.dungeon = usable?.dungeon ?? null
+    session.dungeonSource = usable?.text ? { time: usable.time, text: usable.text } : null
     this.sessions.set(characterKey, session)
     return session
   }
@@ -197,7 +227,8 @@ export class ChatlogLedger {
     session: RaidSession,
     income: number,
     atTime: number,
-    file: string
+    file: string,
+    incomeText?: string
   ): ChatlogOutcome {
     const db = this.options.getDb()
     if (!db) return { action: 'skipped', reason: 'no-db' }
@@ -215,6 +246,18 @@ export class ChatlogLedger {
     const difficulty = session.dungeon?.difficulty ?? null
     const startedAt = isoOf(Math.min(session.startedAt, atTime))
     const endedAt = isoOf(atTime)
+    // 结算信号的时刻在收口时会被清空，进账来源的排序要它
+    const settleAt = session.pendingAt ?? atTime
+
+    // 来源消息：只留系统/第一人称确认过的原文，供详情页追溯
+    // （本角色购买的来源由 insertExpense 写入，别在这里重复写）
+    const sources: ChatSourceEntry[] = []
+    if (session.settleText) sources.push({ kind: 'settle', time: settleAt, text: session.settleText })
+    if (incomeText) sources.push({ kind: 'income', time: atTime, text: incomeText })
+    const dungeonText = session.dungeonSource ?? this.lastDungeon.get(characterKey)
+    if (dungeonText?.text) {
+      sources.push({ kind: 'dungeon', time: dungeonText.time, text: dungeonText.text })
+    }
 
     let raidId: number
     let action: 'created' | 'updated'
@@ -242,6 +285,7 @@ export class ChatlogLedger {
         )
       // 重算：明细整组重写，避免上一轮的金额还挂在账上
       db.prepare('DELETE FROM raid_accounts WHERE raid_id = ?').run(raidId)
+      db.prepare('DELETE FROM raid_chat_sources WHERE raid_id = ?').run(raidId)
     } else {
       const info = db
         .prepare(
@@ -276,7 +320,13 @@ export class ChatlogLedger {
 
     // 支出：本场自己拍的装备（含结算前的所有成交）
     for (const purchase of session.purchases) {
-      this.insertExpense(raidId, purchase, purchase.time, characterKey)
+      this.insertExpense(raidId, purchase, purchase.time, characterKey, purchase.text)
+    }
+
+    for (const source of sources) {
+      db.prepare(
+        `INSERT INTO raid_chat_sources (raid_id, kind, occurred_at, text) VALUES (?, ?, ?, ?)`
+      ).run(raidId, source.kind, isoOf(source.time), source.text)
     }
 
     recomputeTotals(db, raidId)
@@ -284,6 +334,7 @@ export class ChatlogLedger {
     session.raidId = raidId
     session.finalizedAt = atTime
     session.pendingAt = null
+    session.settleText = null
     session.purchases = []
 
     return { action, raidId, reason: `${income} 金` }
@@ -293,7 +344,8 @@ export class ChatlogLedger {
     raidId: number,
     purchase: { item: string; gold: number },
     time: number,
-    characterKey: string
+    characterKey: string,
+    text?: string
   ): void {
     const db = this.options.getDb()
     if (!db) return
@@ -303,6 +355,11 @@ export class ChatlogLedger {
          raid_id, record_key, character_name, counterparty, direction, amount, kind, map_id, occurred_at
        ) VALUES (?, ?, ?, NULL, 'expense', ?, 'trade', NULL, ?)`
     ).run(raidId, `chat:buy:${time}:${purchase.item}`, name, purchase.gold, isoOf(time))
+    if (text) {
+      db.prepare(
+        `INSERT INTO raid_chat_sources (raid_id, kind, occurred_at, text) VALUES (?, 'purchase', ?, ?)`
+      ).run(raidId, isoOf(time), text)
+    }
     recomputeTotals(db, raidId)
   }
 
@@ -324,8 +381,10 @@ function newSession(time: number): RaidSession {
     startedAt: time,
     lastAt: time,
     dungeon: null,
+    dungeonSource: null,
     purchases: [],
     pendingAt: null,
+    settleText: null,
     pendingWait: SETTLE_WAIT_SECONDS,
     raidId: null,
     finalizedAt: null

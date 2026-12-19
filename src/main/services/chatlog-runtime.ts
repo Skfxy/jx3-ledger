@@ -4,6 +4,7 @@ import { ChatlogLedger } from '@main/services/chatlog-ledger'
 import type { ChatlogCharacter } from '@main/services/chatlog-ledger'
 import { ChatlogWatcher } from '@main/services/chatlog-watcher'
 import { logError } from '@main/services/logger'
+import type { ChatlogDiagnostics } from '@shared/types'
 
 /**
  * 聊天记录补账的装配层：把「监听器 + 入库器 + 角色档案」粘起来交给主进程。
@@ -26,8 +27,10 @@ export interface ChatlogIngestOptions {
 
 export interface ChatlogIngestHandle {
   stop: () => void
-  /** 手动补一次（测试与"立即补账"按钮用） */
-  pollOnce: () => number
+  /** 手动补一次（测试与"立即补账"按钮用）；force 忽略文件签名全部重读 */
+  pollOnce: (force?: boolean) => number
+  /** 流水线诊断计数（只读，设置页展示用） */
+  diagnostics: () => ChatlogDiagnostics
 }
 
 export function startChatlogIngest(options: ChatlogIngestOptions): ChatlogIngestHandle {
@@ -71,10 +74,27 @@ export function startChatlogIngest(options: ChatlogIngestOptions): ChatlogIngest
     fallbackDungeonName: '未知副本（聊天记录）'
   })
 
+  let running = true
+  let applied = 0
+  let signalsSeen = 0
+  let lastSignalAt: string | null = null
+  let lastError: string | null = null
+  let lastErrorAt: string | null = null
+  const skippedByReason: Record<string, number> = {}
+
+  const recordError = (message: string, scope: string, error: unknown): void => {
+    lastError = message
+    lastErrorAt = new Date().toISOString()
+    logError(scope, error)
+    options.onError?.(message)
+  }
+
   const watcher = new ChatlogWatcher({
     pollMs: options.pollMs,
     onSignal: (signal) => {
       try {
+        signalsSeen += 1
+        lastSignalAt = new Date().toISOString()
         if (signal.kind === 'identity') {
           detected.set(signal.characterKey, {
             name: signal.self.name,
@@ -83,22 +103,46 @@ export function startChatlogIngest(options: ChatlogIngestOptions): ChatlogIngest
           return
         }
         const outcome = ledger.handle(signal)
-        if (outcome.action !== 'skipped') options.onLedgerChanged()
+        if (outcome.action === 'skipped') {
+          const reason = outcome.reason ?? 'unknown'
+          skippedByReason[reason] = (skippedByReason[reason] ?? 0) + 1
+        } else {
+          applied += 1
+          options.onLedgerChanged()
+        }
       } catch (error) {
-        logError('chatlog-ingest', error)
-        options.onError?.(String(error))
+        recordError(error instanceof Error ? error.message : String(error), 'chatlog-ingest', error)
       }
     },
     onError: (message) => {
-      logError('chatlog-watch', new Error(message))
-      options.onError?.(message)
+      recordError(message, 'chatlog-watch', new Error(message))
     }
   })
 
   watcher.start(options.dataDir)
 
   return {
-    stop: () => watcher.stop(),
-    pollOnce: () => watcher.pollOnce()
+    stop: () => {
+      running = false
+      watcher.stop()
+    },
+    pollOnce: (force = false) => watcher.pollOnce(force),
+    diagnostics: () => {
+      const stats = watcher.stats
+      return {
+        running,
+        polls: stats.polls,
+        filesRead: stats.files,
+        rowsRead: stats.rows,
+        signals: signalsSeen,
+        watchWakes: stats.watchWakes,
+        unstable: stats.unstable,
+        applied,
+        skippedByReason: { ...skippedByReason },
+        lastSignalAt,
+        lastError,
+        lastErrorAt
+      }
+    }
   }
 }
