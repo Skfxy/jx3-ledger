@@ -35,8 +35,44 @@ export function loadMigrationsFromDir(dir: string): Migration[] {
 }
 
 /**
+ * 历史库里 characters 表缺列的自愈。
+ *
+ * 早期开发版的 001_init 建的 characters 只有 id/name/server/created_at/updated_at，
+ * 后来给 001 补了 school / school_confirmed / role_dir / note，但 001 用的是
+ * `CREATE TABLE IF NOT EXISTS`——老库不会再执行，002~005 也没补这几列。
+ * 结果真机旧库上 settle 报 `table characters has no column named school`，一场都记不上。
+ *
+ * SQLite 不支持 `ADD COLUMN IF NOT EXISTS`，这里用 PRAGMA 查一遍缺哪列补哪列；
+ * 新库（001 已建全）走这里什么都不做，不会破坏测试里的迁移版本序列。
+ */
+const CHARACTER_COLUMNS: Array<{ name: string; ddl: string }> = [
+  { name: 'school', ddl: 'TEXT' },
+  { name: 'school_confirmed', ddl: 'INTEGER NOT NULL DEFAULT 0' },
+  { name: 'role_dir', ddl: 'TEXT' },
+  { name: 'note', ddl: 'TEXT' }
+]
+
+export function repairSchemaDrift(db: Database): void {
+  const hasCharacters = db
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'characters'")
+    .get()
+  if (!hasCharacters) return
+
+  const existing = new Set(
+    (db.prepare('PRAGMA table_info(characters)').all() as Array<{ name: string }>).map(
+      (column) => column.name
+    )
+  )
+  for (const column of CHARACTER_COLUMNS) {
+    if (existing.has(column.name)) continue
+    db.exec(`ALTER TABLE characters ADD COLUMN ${column.name} ${column.ddl}`)
+  }
+}
+
+/**
  * 逐条执行尚未应用过的迁移，每条包在独立事务里。
  * 中途失败会回滚当前条并抛出，已成功的历史版本保留。
+ * 迁移跑完后做一次历史表缺列自愈（见 repairSchemaDrift）。
  */
 export function runMigrations(db: Database, migrations: Migration[]): MigrationResult {
   db.exec(MIGRATION_TABLE)
@@ -59,6 +95,8 @@ export function runMigrations(db: Database, migrations: Migration[]): MigrationR
     apply()
     appliedVersions.push(migration.version)
   }
+
+  db.transaction(() => repairSchemaDrift(db))()
 
   return { appliedCount: appliedVersions.length, appliedVersions }
 }
