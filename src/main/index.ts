@@ -5,6 +5,7 @@ import { registerIpc } from '@main/ipc'
 import { initFloatBall } from '@main/ipc/window'
 import { notifyLedgerChanged } from '@main/ipc/ledger'
 import { emptyChatlogDiagnostics, setChatlogDiagnosticsProvider } from '@main/ipc/diagnostics'
+import { startPresenceWatcher, stopPresenceWatcher } from '@main/ipc/presence'
 import {
   createMainWindow,
   isTrayAvailable,
@@ -157,6 +158,9 @@ app.whenReady().then(() => {
       })
       setChatlogDiagnosticsProvider(() => chatlogIngest?.diagnostics() ?? emptyChatlogDiagnostics())
 
+      // 当前登录角色：参考 JX3TNT，用游戏进程 + SG#data + info.jx3dat + MY 日志判定
+      startPresenceWatcher(dataDir)
+
       // 启动补偿：工具没开时打的副本，这次启动补回来。
       // 异步、限流，绝不挡首屏——补偿的价值是"最终补上"，不是"立刻补上"。
       if (dbStatus.state === 'ready') {
@@ -186,6 +190,7 @@ app.on('will-quit', () => {
   globalShortcut.unregisterAll()
   flushFloatBall()
   stopGamePolling()
+  stopPresenceWatcher()
   destroyTray()
   collector.stop()
   chatlogIngest?.stop()

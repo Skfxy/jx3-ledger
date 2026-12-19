@@ -4,6 +4,7 @@ import type {
   AppInfo,
   CollectorState,
   ConfigSummary,
+  CurrentRoleInfo,
   EnvReportResult,
   GameDirInspection,
   LaunchSettings,
@@ -43,6 +44,21 @@ export const useAppStore = defineStore('app', () => {
 
   async function loadAppInfo(): Promise<void> {
     appInfo.value = await window.electronAPI.app.getInfo()
+  }
+
+  /** 当前登录角色；null 表示游戏没开或没检测到在线角色 */
+  const currentRole = ref<CurrentRoleInfo | null>(null)
+
+  async function loadCurrentRole(): Promise<void> {
+    try {
+      currentRole.value = await window.electronAPI.presence.current()
+    } catch (error) {
+      console.error('[presence] 读取当前角色失败:', error)
+    }
+  }
+
+  function setCurrentRole(role: CurrentRoleInfo | null): void {
+    currentRole.value = role
   }
 
   /** 拉一次配置摘要。失败不抛给组件，按未配置处理——界面宁可保守也不能白屏 */
@@ -135,6 +151,9 @@ export const useAppStore = defineStore('app', () => {
     generateEnvReport,
     launchSettings,
     loadLaunchSettings,
-    setLaunchAtLogin
+    setLaunchAtLogin,
+    currentRole,
+    loadCurrentRole,
+    setCurrentRole
   }
 })

@@ -3,6 +3,7 @@ import { registerConfigIpc } from './config'
 import { registerDiagnosticsIpc } from './diagnostics'
 import { registerLedgerIpc } from './ledger'
 import { registerLogIpc } from './log'
+import { registerPresenceIpc } from './presence'
 import { registerReportIpc } from './report'
 import { registerWindowIpc } from './window'
 
@@ -18,6 +19,7 @@ export function registerIpc(): void {
   registerDiagnosticsIpc()
   registerLedgerIpc()
   registerLogIpc()
+  registerPresenceIpc()
   registerReportIpc()
   registerWindowIpc()
 }

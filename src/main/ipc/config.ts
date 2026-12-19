@@ -9,6 +9,7 @@ import { backfillArchives } from '@main/services/importer'
 import { logError } from '@main/services/logger'
 import { initDatabase } from '@main/database/runtime'
 import { notifyLedgerChanged } from '@main/ipc/ledger'
+import { startPresenceWatcher, stopPresenceWatcher } from '@main/ipc/presence'
 import { getMainWindow } from '@main/window'
 
 /**
@@ -116,6 +117,7 @@ export function registerConfigIpc(): void {
     // 目录换了就先把旧 watcher 摘掉再挂新的，绝不允许两套监听同时跑
     if (inspection.dataDir) {
       collector.start(inspection.dataDir, baseDir())
+      startPresenceWatcher(inspection.dataDir)
       // 刚配好目录时把历史归档补进来：用户配完就能看到过去的账，而不是从今天开始
       void backfillArchives(inspection.dataDir)
         .then((stats) => {
@@ -134,6 +136,7 @@ export function registerConfigIpc(): void {
     if (!cleared.ok) return cleared
 
     collector.reset()
+    stopPresenceWatcher()
 
     const summary = currentSummary()
     // 清掉目录就退回只读/未创建：不留一个还能写的空库，也别假装还在监听

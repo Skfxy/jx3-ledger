@@ -37,6 +37,21 @@ const collectorLabel = computed(() => {
   }
 })
 
+const roleLabel = computed(() => {
+  const role = appStore.currentRole
+  if (!role) return '未检测到在线角色'
+  return `${role.name} · ${role.server}`
+})
+
+const roleTitle = computed(() => {
+  const role = appStore.currentRole
+  if (!role) return '当前没有检测到登录角色'
+  const parts = [`当前角色：${role.name} · ${role.server}`]
+  if (role.school) parts.push(role.school)
+  if (role.inDungeon) parts.push('副本中')
+  return parts.join(' · ')
+})
+
 /** 顶部横幅上的"去配置"：任何时候都能回到向导 */
 function goSetup(): void {
   void router.push({ name: 'setup' })
@@ -66,6 +81,19 @@ function goSetup(): void {
       </el-menu>
 
       <div class="aside-footer">
+        <div
+          class="role-line"
+          :class="{ 'is-collapsed': appStore.sidebarCollapsed }"
+          :title="roleTitle"
+        >
+          <span class="role-dot" :class="{ online: !!appStore.currentRole }" />
+          <div v-show="!appStore.sidebarCollapsed" class="role-texts">
+            <span class="role-name">{{ roleLabel }}</span>
+            <span v-if="appStore.currentRole?.school" class="role-school">
+              {{ appStore.currentRole.school }}{{ appStore.currentRole.inDungeon ? ' · 副本中' : '' }}
+            </span>
+          </div>
+        </div>
         <el-tag v-if="!appStore.sidebarCollapsed" size="small" type="info" effect="plain">
           {{ collectorLabel }}
         </el-tag>
@@ -79,6 +107,13 @@ function goSetup(): void {
           <span class="page-title">{{ pageTitle }}</span>
         </div>
         <div class="header-right">
+          <div class="role-chip" :class="{ online: !!appStore.currentRole }" :title="roleTitle">
+            <span class="role-dot" :class="{ online: !!appStore.currentRole }" />
+            <span class="role-chip-name">{{ roleLabel }}</span>
+            <span v-if="appStore.currentRole?.school" class="role-chip-school">
+              {{ appStore.currentRole.school }}
+            </span>
+          </div>
           <span class="version">v{{ appStore.appInfo?.version ?? '0.1.0' }}</span>
         </div>
       </el-header>
@@ -193,9 +228,97 @@ function goSetup(): void {
 }
 
 .aside-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   padding: 12px 18px;
   border-top: 1px solid var(--el-border-color-lighter);
   flex-shrink: 0;
+}
+
+.role-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.role-line.is-collapsed {
+  justify-content: center;
+}
+
+.role-texts {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.role-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.role-school {
+  font-size: 11px;
+  color: var(--el-text-color-secondary);
+  white-space: nowrap;
+}
+
+.role-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--el-text-color-placeholder);
+  flex-shrink: 0;
+}
+
+.role-dot.online {
+  background: var(--el-color-success);
+  box-shadow: 0 0 0 2px var(--el-color-success-light-8);
+}
+
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.role-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 320px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 13px;
+  background: var(--el-fill-color-lighter);
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
+.role-chip.online {
+  border-color: var(--el-color-success-light-5);
+  background: var(--el-color-success-light-9);
+  color: var(--el-text-color-primary);
+}
+
+.role-chip-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.role-chip-school {
+  padding-left: 6px;
+  border-left: 1px solid var(--el-border-color-lighter);
+  color: var(--el-text-color-secondary);
+  white-space: nowrap;
 }
 
 .header {

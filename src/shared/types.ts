@@ -176,6 +176,21 @@ export interface FloatBallState {
   y: number
 }
 
+/** 当前登录角色（主窗口侧栏、悬浮球、托盘共用） */
+export interface CurrentRoleInfo {
+  guid: string
+  name: string
+  server: string
+  /** 心法名；没有在场数据时为 null */
+  school: string | null
+  /** 是否在副本内 */
+  inDungeon: boolean
+  dungeonIds: number[]
+  /** game-session = SG#data/日志证据；presence = dungeon_stat 兜底 */
+  source: 'game-session' | 'presence'
+  observedAt: string
+}
+
 /** 采集层需要的配置摘要，由主进程算好交给渲染层，渲染层不自己判"算不算已配置" */
 export interface ConfigSummary {
   configured: boolean

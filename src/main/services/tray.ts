@@ -5,6 +5,7 @@ import { getDatabaseHandle } from '@main/database/runtime'
 import { formatTodayLabel } from '@main/services/ledger-format'
 import { getTodaySummary } from '@main/services/ledger-store'
 import { logError } from '@main/services/logger'
+import { getCurrentRoleInfo } from '@main/services/current-role-runtime'
 import { setTrayAvailable, showMainWindow } from '@main/window'
 
 /**
@@ -56,9 +57,16 @@ function navigate(path: string): void {
   win.webContents.send(IPC.NAV_GO, path)
 }
 
+function currentRoleLabel(): string {
+  const role = getCurrentRoleInfo()
+  if (!role) return '当前角色：未检测到在线角色'
+  return `当前角色：${role.name}·${role.server}${role.school ? ` · ${role.school}` : ''}${role.inDungeon ? ' · 副本中' : ''}`
+}
+
 function buildMenu(): Menu {
   return Menu.buildFromTemplate([
     // 只是信息，不可点
+    { label: currentRoleLabel(), enabled: false },
     { label: summaryLabel(), enabled: false },
     { type: 'separator' },
     { label: '打开账本', click: () => navigate('/ledger') },
@@ -129,10 +137,29 @@ export function notifyGameStarted(): void {
   }
 }
 
-/** 菜单里的数字变了就重建一次；没有托盘时什么也不做 */
+/** 检测到/切换到新角色时提示一次；不弹窗抢焦点 */
+export function notifyRoleDetected(role: { name: string; server: string; school: string | null }): void {
+  if (!tray) return
+  const text = `${role.name} · ${role.server}${role.school ? ` · ${role.school}` : ''}`
+  try {
+    if (process.platform === 'win32') {
+      tray.displayBalloon({
+        title: '剑网三副本账本 · 当前角色',
+        content: text,
+        iconType: 'info'
+      })
+      return
+    }
+    tray.setToolTip(`剑网三副本账本 · 当前角色：${text}`)
+  } catch (error) {
+    console.warn('[tray] 角色提示失败:', error)
+  }
+}
+
+/** 菜单里的数字或角色变了就刷新一次；没有托盘时什么也不做 */
 export function refreshTraySummary(): void {
   if (!tray) return
-  tray.setToolTip(`剑网三副本账本 · ${summaryLabel()}`)
+  tray.setToolTip(`剑网三副本账本 · ${currentRoleLabel()} · ${summaryLabel()}`)
 }
 
 export function destroyTray(): void {

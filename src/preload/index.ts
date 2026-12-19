@@ -6,6 +6,7 @@ import type {
   CharacterSchoolResult,
   ChatlogDiagnostics,
   ConfigSummary,
+  CurrentRoleInfo,
   EnvReportResult,
   EditLogEntry,
   EditResult,
@@ -134,6 +135,18 @@ const api = {
   diagnostics: {
     /** 聊天记账流水线计数（只读） */
     chatlog: (): Promise<ChatlogDiagnostics> => ipcRenderer.invoke(IPC.DIAGNOSTICS_CHATLOG)
+  },
+  presence: {
+    /** 当前登录角色（没有在线角色时为 null） */
+    current: (): Promise<CurrentRoleInfo | null> => ipcRenderer.invoke(IPC.PRESENCE_CURRENT),
+    /** 订阅角色变化；返回取消订阅函数 */
+    onChanged: (handler: (role: CurrentRoleInfo | null) => void): (() => void) => {
+      const listener = (_event: unknown, role: CurrentRoleInfo | null): void => handler(role)
+      ipcRenderer.on(IPC.PRESENCE_CHANGED, listener)
+      return () => {
+        ipcRenderer.removeListener(IPC.PRESENCE_CHANGED, listener)
+      }
+    }
   },
   log: {
     /** 把一条错误交给主进程落盘，返回日志文件路径 */

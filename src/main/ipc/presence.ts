@@ -1,0 +1,49 @@
+import { BrowserWindow, ipcMain } from 'electron'
+import { IPC } from '@shared/ipc-channels'
+import type { CurrentRoleInfo } from '@shared/types'
+import { getCurrentRoleInfo, startCurrentRoleWatcher, stopCurrentRoleWatcher } from '@main/services/current-role-runtime'
+import { refreshTraySummary, notifyRoleDetected } from '@main/services/tray'
+
+/**
+ * 当前登录角色 IPC 与推送。
+ *
+ * 变化时同时刷新所有窗口（主窗口 + 悬浮球）与托盘提示，保证三处显示的永远是同一个角色。
+ */
+
+/** 只对"换了角色"提示一次，进副本导致 inDungeon 变化不重复弹气泡 */
+let lastNotifiedGuid: string | null = null
+
+export function registerPresenceIpc(): void {
+  ipcMain.handle(IPC.PRESENCE_CURRENT, (): CurrentRoleInfo | null => getCurrentRoleInfo())
+}
+
+export function broadcastPresence(role: CurrentRoleInfo | null): void {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (win.isDestroyed()) continue
+    win.webContents.send(IPC.PRESENCE_CHANGED, role)
+  }
+}
+
+/** 配置好游戏目录后启动角色轮询；onChange 里统一广播 */
+export function startPresenceWatcher(dataDir: string): void {
+  lastNotifiedGuid = null
+  startCurrentRoleWatcher({
+    dataDir,
+    onChange: (role) => {
+      broadcastPresence(role)
+      refreshTraySummary()
+      if (role) {
+        if (role.guid !== lastNotifiedGuid) {
+          lastNotifiedGuid = role.guid
+          notifyRoleDetected(role)
+        }
+      } else {
+        lastNotifiedGuid = null
+      }
+    }
+  })
+}
+
+export function stopPresenceWatcher(): void {
+  stopCurrentRoleWatcher()
+}

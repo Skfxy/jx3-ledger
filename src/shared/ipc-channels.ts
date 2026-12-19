@@ -94,6 +94,11 @@ export const IPC = {
   /** 悬浮球：右键菜单 */
   FLOATBALL_MENU: 'float-ball:menu',
 
+  /** 当前登录角色：读一次 */
+  PRESENCE_CURRENT: 'presence:current',
+  /** 当前登录角色变化（主进程 → 渲染进程） */
+  PRESENCE_CHANGED: 'presence:changed',
+
   /** 导航：主进程要求渲染层跳到某个路由（托盘菜单用） */
   NAV_GO: 'nav:go'
 } as const

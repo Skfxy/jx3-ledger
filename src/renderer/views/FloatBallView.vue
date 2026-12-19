@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watchEffect } from 'vue'
+import { useAppStore } from '@renderer/stores/app'
 
 /**
  * 悬浮球本体（E05-S3）。
@@ -12,6 +13,19 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
  */
 
 const MOVE_THRESHOLD = 4
+
+const appStore = useAppStore()
+
+/** 悬浮球窗口没有侧栏，悬停提示与窗口标题带上当前角色 */
+const roleSummary = computed(() => {
+  const role = appStore.currentRole
+  if (!role) return '当前未检测到在线角色'
+  return `当前角色：${role.name}·${role.server}${role.school ? ` · ${role.school}` : ''}`
+})
+
+const ballTitle = computed(
+  () => `${roleSummary.value} · 单击显示 / 隐藏账本 · 右键菜单 · 拖动可移动`
+)
 
 const offset = ref({ x: 0, y: 0 })
 const dragging = ref(false)
@@ -80,8 +94,13 @@ onMounted(() => {
   body.style.overflow = 'hidden'
 })
 
+watchEffect(() => {
+  document.title = `账本悬浮球 · ${roleSummary.value}`
+})
+
 onBeforeUnmount(() => {
   dragging.value = false
+  document.title = '剑网三副本账本'
   const root = document.documentElement
   root.style.background = ''
   document.body.style.background = previousBodyBackground
@@ -95,7 +114,7 @@ onBeforeUnmount(() => {
     class="ball"
     :class="{ dragging }"
     :style="{ transform: `translate(${offset.x}px, ${offset.y}px)` }"
-    title="单击显示 / 隐藏账本 · 右键菜单 · 拖动可移动"
+    :title="ballTitle"
     @pointerdown="onPointerDown"
     @pointermove="onPointerMove"
     @pointerup="onPointerUp"

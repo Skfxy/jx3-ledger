@@ -11,10 +11,16 @@ const router = useRouter()
 const isFloatBall = computed(() => router.currentRoute.value.name === 'float-ball')
 
 let unsubscribeNav: (() => void) | null = null
+let unsubscribePresence: (() => void) | null = null
 
 onMounted(() => {
   // 启动即拉一次运行环境信息，供关于页与诊断使用
   void appStore.loadAppInfo()
+  // 当前登录角色：先拉一次，再订阅主进程推送
+  void appStore.loadCurrentRole()
+  unsubscribePresence = window.electronAPI.presence.onChanged((role) => {
+    appStore.setCurrentRole(role)
+  })
 
   // 托盘菜单点「打开账本」「设置」时，主进程把目标路由推过来
   unsubscribeNav = window.electronAPI.nav.onGo((path) => {
@@ -25,6 +31,8 @@ onMounted(() => {
 onUnmounted(() => {
   unsubscribeNav?.()
   unsubscribeNav = null
+  unsubscribePresence?.()
+  unsubscribePresence = null
 })
 </script>
 

@@ -9,8 +9,10 @@ export const APP_ID = 'jx3-ledger'
 /** 记账人数门槛默认值；可在设置页修改 */
 export const DEFAULT_MIN_RAID_SIZE = 10
 
-/** 游戏进程名，用于判断游戏是否运行 */
-export const GAME_PROCESS_NAME = 'JX3.exe'
+/** 游戏客户端进程名（正式服旗舰端实际进程是 JX3ClientX64.exe；JX3.exe 为旧名兜底） */
+export const GAME_PROCESS_NAMES = ['JX3ClientX64.exe', 'JX3.exe'] as const
+/** 兼容旧引用：主进程判断游戏是否运行 */
+export const GAME_PROCESS_NAME = GAME_PROCESS_NAMES[0]
 
 /** 茗伊插件数据根目录名 */
 export const MY_DATA_DIR_NAME = 'MY#DATA'

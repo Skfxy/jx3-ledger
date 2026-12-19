@@ -1,51 +1,108 @@
 import { execFile } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { GAME_PROCESS_NAME } from '@shared/constants'
+import { GAME_PROCESS_NAMES } from '@shared/constants'
 
 /**
  * 游戏进程检测（E01-S8）。
  *
- * 用 `tasklist` 轮询而不是给进程挂钩子：游戏是别人家的程序，我们没有任何注入的理由，
- * 5 秒一次的系统调用开销可以忽略，而"要不要记这一场"根本不靠进程判断——
- * 那靠 gkp 文件变化（E01-S5）。
- *
- * 这里只回答一个问题：游戏开着没有。用来决定要不要在托盘提示"已检测到剑网三"。
+ * 用 `tasklist` 轮询而不是给进程挂钩子：游戏是别人家的程序，我们没有任何注入的理由。
+ * 这里只回答两件事：游戏开着没有、这个进程是什么时候启动的（用于判断当前登录角色，
+ * 做法参考 JX3TNT：只查进程存在与启动时间，不读内存、不注入）。
  */
 
 const execFileAsync = promisify(execFile)
 
-/** tasklist 单次允许的超时：卡住的 tasklist 不能拖垮下一次轮询 */
+/** tasklist / PowerShell 单次允许的超时：卡住的进程查询不能拖垮下一次轮询 */
 const TASK_LIST_TIMEOUT_MS = 4000
+const PROCESS_QUERY_TIMEOUT_MS = 5000
 /** 检测失败（tasklist 本身出问题）时的日志节流，避免每 5 秒刷一条 */
 const ERROR_LOG_INTERVAL_MS = 10 * 60 * 1000
 
+const PROCESS_NAME_SET = new Set<string>(GAME_PROCESS_NAMES.map((name) => name.toLowerCase()))
+
+/** `tasklist /NH` 的输出里解析出游戏进程 PID（去重） */
+export function parseTasklistPids(stdout: string): number[] {
+  const pids: number[] = []
+  for (const line of stdout.split(/\r?\n/)) {
+    const matched = /^\s*"?([^\s"]+\.exe)"?\s+(\d+)\b/i.exec(line)
+    if (!matched) continue
+    if (!PROCESS_NAME_SET.has(matched[1].toLowerCase())) continue
+    const pid = Number(matched[2])
+    if (Number.isInteger(pid) && pid > 0 && !pids.includes(pid)) pids.push(pid)
+  }
+  return pids
+}
+
 /**
- * `tasklist /FI "IMAGENAME eq JX3.exe" /NH` 的输出里有没有这个进程。
- *
- * 匹配不到时 Windows 打的是 `INFO: No tasks are running which match...`，
- * 所以不能简单用 `includes('JX3.exe')` 之外的花样——但也要避免把
- * `JX3Update.exe` 之类一起算进去，因此按独立词边界匹配。
+ * `tasklist /FI "IMAGENAME eq JX3ClientX64.exe" /NH` 的输出里有没有游戏进程。
+ * 匹配不到时 Windows 打的是 `INFO: No tasks are running which match...`，不会命中。
  */
 export function parseTasklistOutput(stdout: string): boolean {
-  const pattern = new RegExp(`(^|[\\s"])${GAME_PROCESS_NAME.replace(/\./g, '\\.')}($|[\\s"])`, 'i')
-  return pattern.test(stdout)
+  return parseTasklistPids(stdout).length > 0
+}
+
+/** 查一次游戏进程 PID 列表；任何异常按"没运行"处理，不往上抛 */
+export async function listGameProcessPids(): Promise<number[]> {
+  if (process.platform !== 'win32') return []
+  const pids: number[] = []
+  for (const name of GAME_PROCESS_NAMES) {
+    try {
+      const { stdout } = await execFileAsync(
+        'tasklist',
+        ['/FI', `IMAGENAME eq ${name}`, '/NH'],
+        { windowsHide: true, timeout: TASK_LIST_TIMEOUT_MS }
+      )
+      for (const pid of parseTasklistPids(String(stdout))) {
+        if (!pids.includes(pid)) pids.push(pid)
+      }
+    } catch (error) {
+      // tasklist 在无匹配时可能以非零码退出，stdout 里仍带 INFO 行
+      const stdout = (error as { stdout?: string }).stdout
+      if (typeof stdout === 'string') {
+        for (const pid of parseTasklistPids(stdout)) {
+          if (!pids.includes(pid)) pids.push(pid)
+        }
+      }
+    }
+  }
+  return pids
 }
 
 /** 查一次游戏是否在运行。任何异常都按"没运行"处理，不往上抛 */
 export async function isGameRunning(): Promise<boolean> {
-  if (process.platform !== 'win32') return false
+  return (await listGameProcessPids()).length > 0
+}
+
+function powershellPath(): string {
+  const root = process.env.SystemRoot
+  if (root) {
+    const candidate = join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+    if (existsSync(candidate)) return candidate
+  }
+  return 'powershell.exe'
+}
+
+/**
+ * 读取指定游戏进程的启动时间（Unix 毫秒）。只通过 Get-Process 读 StartTime，
+ * 不碰游戏内存；失败返回 null，调用方自行降级。
+ */
+export async function queryProcessStartedAtMs(pid: number): Promise<number | null> {
+  if (process.platform !== 'win32' || !Number.isInteger(pid) || pid <= 0) return null
+  const script = `$p=Get-Process -Id ${pid} -ErrorAction SilentlyContinue; if($p){$p.StartTime.ToUniversalTime().ToString('o')}`
   try {
     const { stdout } = await execFileAsync(
-      'tasklist',
-      ['/FI', `IMAGENAME eq ${GAME_PROCESS_NAME}`, '/NH'],
-      { windowsHide: true, timeout: TASK_LIST_TIMEOUT_MS }
+      powershellPath(),
+      ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script],
+      { windowsHide: true, timeout: PROCESS_QUERY_TIMEOUT_MS, maxBuffer: 65536 }
     )
-    return parseTasklistOutput(String(stdout))
-  } catch (error) {
-    // tasklist 在无匹配时可能以非零码退出，stdout 里仍带 INFO 行
-    const stdout = (error as { stdout?: string }).stdout
-    if (typeof stdout === 'string' && stdout.length > 0) return parseTasklistOutput(stdout)
-    return false
+    const text = String(stdout).trim()
+    if (!text) return null
+    const ms = Date.parse(text)
+    return Number.isFinite(ms) ? ms : null
+  } catch {
+    return null
   }
 }
 

@@ -4,6 +4,7 @@ import type { FloatBallState } from '@shared/types'
 import { readFloatBall, writeFloatBall } from './app-config'
 import { IPC } from '@shared/ipc-channels'
 import { showMainWindow, getMainWindow } from '@main/window'
+import { getCurrentRoleInfo } from './current-role-runtime'
 import { clampToVisible, defaultPosition, type Rect } from './float-ball-geometry'
 
 /**
@@ -143,14 +144,20 @@ export function destroyFloatBall(): void {
   if (win && !win.isDestroyed()) win.destroy()
 }
 
-/** 设置页开关：立即生效，不要求用户重启 */
+/**
+ * 设置页开关：立即生效，不要求用户重启。
+ *
+ * 顺序很关键：createFloatBall 会重新读配置，如果先把 enabled 写成 true 再建窗口，
+ * 它读到的还是旧配置 false 就直接 return 了——表现就是"开关打开了但球永远不出来"。
+ * 所以先把 enabled + 夹取后的位置落盘，再调 createFloatBall。
+ */
 export function setFloatBallEnabled(baseDir: string, enabled: boolean): FloatBallState {
   baseDirForSave = baseDir
   const config = readFloatBall(baseDir)
+  const current = currentState()
   if (enabled) {
-    const state = createFloatBall(baseDir)
-    writeFloatBall(baseDir, { ...config, enabled: true, x: state.x, y: state.y })
-    return { ...state, enabled: true }
+    writeFloatBall(baseDir, { ...config, enabled: true, x: current.x, y: current.y })
+    return createFloatBall(baseDir)
   }
 
   destroyFloatBall()
@@ -191,7 +198,13 @@ export function toggleMainWindow(): void {
 /** 右键菜单：和托盘同风格，多一个「隐藏悬浮球」 */
 export function popupFloatBallMenu(): void {
   if (!ball || ball.isDestroyed()) return
+  const role = getCurrentRoleInfo()
+  const roleLabel = role
+    ? `当前角色：${role.name}·${role.server}${role.school ? ` · ${role.school}` : ''}`
+    : '当前角色：未检测到在线角色'
   const menu = Menu.buildFromTemplate([
+    { label: roleLabel, enabled: false },
+    { type: 'separator' },
     { label: '打开账本', click: () => showMainWindow() },
     {
       label: '设置',
