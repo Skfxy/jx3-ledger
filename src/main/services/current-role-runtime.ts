@@ -3,7 +3,7 @@ import { pickCurrentRoleEvidence, scanRoleEvidence } from '@main/services/curren
 import type { RoleEvidence } from '@main/services/current-role'
 import { pickCurrent, presenceDbPath, readPresence, DEFAULT_IDLE_MS, plainName } from '@main/services/character-presence'
 import type { PresenceRow } from '@main/services/character-presence'
-import { inferXinfaFromForce } from '@main/services/character-school-infer'
+import { inferXinfaForPresence } from '@main/services/character-school-sync'
 import { logError } from '@main/services/logger'
 import type { CurrentRoleInfo } from '@shared/types'
 
@@ -89,15 +89,23 @@ function enrichFromPresence(
     server: string
     source: CurrentRoleInfo['source']
   },
-  rows: PresenceRow[]
+  rows: PresenceRow[],
+  dataDir: string
 ): CurrentRoleInfo {
   const row = rows.find((item) => item.guid === base.guid)
   const dungeonIds = row?.dungeonIds ?? []
+  let school: string | null = null
+  try {
+    // 先 force（单心法门派直接定），双心法门派回退到该角色最新战斗日志
+    school = inferXinfaForPresence(dataDir, { guid: base.guid, force: row?.force ?? -1 })
+  } catch {
+    school = null
+  }
   return {
     guid: base.guid,
     name: row && base.source === 'presence' ? plainName(row) || base.name : base.name,
     server: base.server || row?.server || '未知',
-    school: row ? inferXinfaFromForce(row.force) : null,
+    school,
     inDungeon: dungeonIds.length > 0,
     dungeonIds,
     source: base.source,
@@ -105,7 +113,7 @@ function enrichFromPresence(
   }
 }
 
-function evidenceToRole(evidence: RoleEvidence, rows: PresenceRow[]): CurrentRoleInfo {
+function evidenceToRole(evidence: RoleEvidence, rows: PresenceRow[], dataDir: string): CurrentRoleInfo {
   return enrichFromPresence(
     {
       guid: evidence.guid,
@@ -113,7 +121,8 @@ function evidenceToRole(evidence: RoleEvidence, rows: PresenceRow[]): CurrentRol
       server: evidence.server,
       source: 'game-session'
     },
-    rows
+    rows,
+    dataDir
   )
 }
 
@@ -144,7 +153,7 @@ async function poll(options: CurrentRoleWatcherOptions): Promise<void> {
     const picked = pickCurrentRoleEvidence(evidences)
     if (picked) {
       const rows = loadPresenceRows(options.dataDir)
-      updateCurrentRole(evidenceToRole(picked, rows), options)
+      updateCurrentRole(evidenceToRole(picked, rows, options.dataDir), options)
       return
     }
 
@@ -155,7 +164,8 @@ async function poll(options: CurrentRoleWatcherOptions): Promise<void> {
       updateCurrentRole(
         enrichFromPresence(
           { guid: row.guid, name: plainName(row), server: row.server, source: 'presence' },
-          rows
+          rows,
+          options.dataDir
         ),
         options
       )

@@ -14,6 +14,7 @@ import {
 } from '@main/services/character-school-infer'
 import {
   startSchoolSync,
+  syncCurrentRoleCharacter,
   syncSchoolsFromPresence
 } from '@main/services/character-school-sync'
 import { FORCE_SCHOOL, XINFA_LIST, schoolOfForce, xinfaCandidatesByForce } from '@shared/xinfa'
@@ -275,6 +276,88 @@ describe('syncSchoolsFromPresence', () => {
     expect(syncSchoolsFromPresence(db, dataDir)).toBe(1)
     const row = db.prepare('SELECT school FROM characters').get() as { school: string }
     expect(row.school).toBe('北傲诀')
+  })
+})
+
+describe('syncCurrentRoleCharacter', () => {
+  it('监听到的新角色自动追加进角色表，并按 force 适配单心法门派', () => {
+    const { db } = makeDb()
+    const dataDir = makeDataDir()
+    const guid = '432345564259376294'
+    writePresenceDb(dataDir, [{ guid, name: '叶无念·梦江南', force: 23 }])
+
+    const result = syncCurrentRoleCharacter(db, dataDir, {
+      guid,
+      name: '叶无念',
+      server: '梦江南',
+      school: '北傲诀'
+    })
+
+    expect(result).toMatchObject({ created: true, schoolChanged: true, school: '北傲诀' })
+    const row = db.prepare('SELECT name, server, school, school_confirmed, role_dir FROM characters').get() as {
+      name: string
+      server: string
+      school: string
+      school_confirmed: number
+      role_dir: string
+    }
+    expect(row).toEqual({
+      name: '叶无念',
+      server: '梦江南',
+      school: '北傲诀',
+      school_confirmed: 0,
+      role_dir: `${guid}@zhcn_hd`
+    })
+  })
+
+  it('切心法后未确认的自动心法会自动适配；已确认的保持原值', () => {
+    const { db } = makeDb()
+    const dataDir = makeDataDir()
+    const auto = seedCharacter(db, {
+      name: '陆瑾叶',
+      guid: '432345564260373491',
+      school: '焚影圣诀',
+      confirmed: 0
+    })
+    const confirmed = seedCharacter(db, {
+      name: '素霏',
+      guid: '198158383609986661',
+      school: '焚影圣诀',
+      confirmed: 1
+    })
+    const autoGuid = '432345564260373491'
+    const confirmedGuid = '198158383609986661'
+    writeJcl(dataDir, autoGuid, [jclEntityLine(autoGuid, '陆瑾叶·梦江南', 10, 10243)], '2026-12-20-10-00-00-x.jcl')
+    writeJcl(
+      dataDir,
+      confirmedGuid,
+      [jclEntityLine(confirmedGuid, '素霏·梦江南', 10, 10243)],
+      '2026-12-20-10-00-00-y.jcl'
+    )
+    writePresenceDb(dataDir, [
+      { guid: autoGuid, name: '陆瑾叶·梦江南', force: 10 },
+      { guid: confirmedGuid, name: '素霏·梦江南', force: 10 }
+    ])
+
+    const first = syncCurrentRoleCharacter(db, dataDir, {
+      guid: autoGuid,
+      name: '陆瑾叶',
+      server: '梦江南',
+      school: null
+    })
+    const second = syncCurrentRoleCharacter(db, dataDir, {
+      guid: confirmedGuid,
+      name: '素霏',
+      server: '梦江南',
+      school: null
+    })
+
+    expect(first).toMatchObject({ created: false, schoolChanged: true, school: '明尊琉璃体' })
+    expect(second).toMatchObject({ created: false, schoolChanged: false, school: '明尊琉璃体' })
+    const autoRow = db.prepare('SELECT school FROM characters WHERE id = ?').get(auto) as { school: string }
+    const confirmedRow = db.prepare('SELECT school FROM characters WHERE id = ?').get(confirmed) as { school: string }
+    expect(autoRow.school).toBe('明尊琉璃体')
+    expect(confirmedRow.school).toBe('焚影圣诀')
   })
 })
 

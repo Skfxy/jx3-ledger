@@ -1,8 +1,12 @@
 import { BrowserWindow, ipcMain } from 'electron'
 import { IPC } from '@shared/ipc-channels'
 import type { CurrentRoleInfo } from '@shared/types'
+import { getDatabaseHandle } from '@main/database/runtime'
+import { syncCurrentRoleCharacter } from '@main/services/character-school-sync'
 import { getCurrentRoleInfo, startCurrentRoleWatcher, stopCurrentRoleWatcher } from '@main/services/current-role-runtime'
+import { logError } from '@main/services/logger'
 import { refreshTraySummary, notifyRoleDetected } from '@main/services/tray'
+import { notifyLedgerChanged } from '@main/ipc/ledger'
 
 /**
  * 当前登录角色 IPC 与推送。
@@ -29,7 +33,23 @@ export function startPresenceWatcher(dataDir: string): void {
   lastNotifiedGuid = null
   startCurrentRoleWatcher({
     dataDir,
-    onChange: (role) => {
+    onChange: (detected) => {
+      let role = detected
+      if (role) {
+        const db = getDatabaseHandle()?.db
+        if (db) {
+          try {
+            // 监听到的当前角色立刻同步进账本角色表，并自动适配心法
+            const synced = syncCurrentRoleCharacter(db, dataDir, role)
+            if (synced) {
+              if (!role.school && synced.school) role = { ...role, school: synced.school }
+              if (synced.created || synced.schoolChanged) notifyLedgerChanged()
+            }
+          } catch (error) {
+            logError('presence-sync', error)
+          }
+        }
+      }
       broadcastPresence(role)
       refreshTraySummary()
       if (role) {
