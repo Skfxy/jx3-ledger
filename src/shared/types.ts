@@ -404,17 +404,6 @@ export interface LedgerSummary {
   netTotal: number
 }
 
-/** 启动补偿的进度，设置页/账本页可展示；不改界面也能正常跑 */
-export interface BackfillProgress {
-  phase: 'idle' | 'scanning' | 'importing' | 'done'
-  scanned: number
-  total: number
-  imported: number
-  duplicated: number
-  failed: number
-  message?: string
-}
-
 /**
  * 开机自启状态。
  *

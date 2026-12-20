@@ -18,11 +18,9 @@ import { startChatlogIngest } from '@main/services/chatlog-runtime'
 import type { ChatlogIngestHandle } from '@main/services/chatlog-runtime'
 import { startSchoolSync } from '@main/services/character-school-sync'
 import type { SchoolSyncHandle } from '@main/services/character-school-sync'
-import { collector } from '@main/services/collector'
 import { flushFloatBall, toggleMainWindow } from '@main/services/float-ball'
 import { locateMyData } from '@main/services/game-dir'
 import { startGamePolling, stopGamePolling } from '@main/services/game-process'
-import { backfillArchives, setDatabaseProvider } from '@main/services/importer'
 import { initLogger, logError } from '@main/services/logger'
 import { shouldStartHidden } from '@main/services/startup'
 import { ensureDataDirs } from '@main/services/storage-dirs'
@@ -117,17 +115,10 @@ app.whenReady().then(() => {
     }
   })
 
-  // 监听期间导入的新场次要能立刻反映到界面与托盘，而不是等下次切页面
-  collector.onImported(() => {
-    notifyLedgerChanged()
-  })
-
   // 先起窗口再初始化数据库：库坏了也要让用户看见错误提示，而不是白屏。
   // 是否建库由"有没有配过游戏目录"决定——未配置时连库文件都不创建。
   const config = summarize(readConfig(app.getPath('userData')))
-  const dbStatus = initDatabase(config.configured)
-  // 导入器拿连接走 provider，不在模块里 import database/runtime（那会把 electron 拖进测试）
-  setDatabaseProvider(() => getDatabaseHandle()?.db ?? null)
+  initDatabase(config.configured)
 
   // 库就绪后补一次托盘摘要：托盘是先于数据库建起来的，那一刻还没有数字可显示
   refreshTraySummary()
@@ -136,8 +127,6 @@ app.whenReady().then(() => {
   if (config.configured && config.gameDir) {
     const dataDir = config.gameDir.dataDir ?? locateMyData(config.gameDir.root)
     if (dataDir) {
-      collector.start(dataDir, app.getPath('userData'))
-
       // 角色心法自动识别：先挂上，启动即同步一次；之后 dungeon_stat.v3.db 一动（登录/切心法）就再同步
       schoolSync = startSchoolSync({
         dataDir,
@@ -145,8 +134,7 @@ app.whenReady().then(() => {
         onChanged: () => notifyLedgerChanged()
       })
 
-      // 聊天记录补账：结算广播一出现就结一场，收入按每人底薪记。
-      // 和归档监听是两条独立的路：归档读不出来时，账本仍然能长出数字。
+      // 聊天记录补账：旧的 GKP 归档采集已下线，聊天库是唯一自动入账来源。
       chatlogIngest = startChatlogIngest({
         dataDir,
         getDb: () => getDatabaseHandle()?.db ?? null,
@@ -160,18 +148,8 @@ app.whenReady().then(() => {
 
       // 当前登录角色：参考 JX3TNT，用游戏进程 + SG#data + info.jx3dat + MY 日志判定
       startPresenceWatcher(dataDir)
-
-      // 启动补偿：工具没开时打的副本，这次启动补回来。
-      // 异步、限流，绝不挡首屏——补偿的价值是"最终补上"，不是"立刻补上"。
-      if (dbStatus.state === 'ready') {
-        void backfillArchives(dataDir)
-          .then((stats) => {
-            if (stats.imported > 0) notifyLedgerChanged()
-          })
-          .catch((error) => logError('backfill', error))
-      }
     } else {
-      console.warn('[collector] 配置里没有可用的 MY#DATA，本次不启动监听')
+      console.warn('[chatlog] 配置里没有可用的 MY#DATA，本次不启动监听')
     }
   }
 
@@ -192,7 +170,6 @@ app.on('will-quit', () => {
   stopGamePolling()
   stopPresenceWatcher()
   destroyTray()
-  collector.stop()
   chatlogIngest?.stop()
   chatlogIngest = null
   schoolSync?.stop()

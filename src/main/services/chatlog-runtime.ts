@@ -33,7 +33,20 @@ export interface ChatlogIngestHandle {
   diagnostics: () => ChatlogDiagnostics
 }
 
+/** 当前挂着的聊天监听；主进程里同一时间只有一份 */
+let activeIngest: ChatlogIngestHandle | null = null
+
+export function isChatlogIngestRunning(): boolean {
+  return activeIngest !== null
+}
+
+export function stopChatlogIngest(): void {
+  activeIngest?.stop()
+  activeIngest = null
+}
+
 export function startChatlogIngest(options: ChatlogIngestOptions): ChatlogIngestHandle {
+  activeIngest?.stop()
   let index = new Map<string, ChatlogCharacter>()
   let loadedAt = 0
   /** 聊天里探测到的"现在登录的是谁"，优先级高于账号级档案 */
@@ -121,10 +134,11 @@ export function startChatlogIngest(options: ChatlogIngestOptions): ChatlogIngest
 
   watcher.start(options.dataDir)
 
-  return {
+  const handle: ChatlogIngestHandle = {
     stop: () => {
       running = false
       watcher.stop()
+      if (activeIngest === handle) activeIngest = null
     },
     pollOnce: (force = false) => watcher.pollOnce(force),
     diagnostics: () => {
@@ -145,4 +159,8 @@ export function startChatlogIngest(options: ChatlogIngestOptions): ChatlogIngest
       }
     }
   }
+
+  activeIngest = handle
+  watcher.start(options.dataDir)
+  return handle
 }

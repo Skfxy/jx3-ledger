@@ -4,11 +4,9 @@ import { IPC } from '@shared/ipc-channels'
 import type { ConfigSummary, GameDirInspection, SaveGameDirResult } from '@shared/types'
 import { clearGameDir, readConfig, setGameDir, summarize } from '@main/services/app-config'
 import { inspectGameDir, isGameDirAlive } from '@main/services/game-dir'
-import { collector } from '@main/services/collector'
-import { backfillArchives } from '@main/services/importer'
+import { isChatlogIngestRunning, stopChatlogIngest } from '@main/services/chatlog-runtime'
 import { logError } from '@main/services/logger'
 import { initDatabase } from '@main/database/runtime'
-import { notifyLedgerChanged } from '@main/ipc/ledger'
 import { startPresenceWatcher, stopPresenceWatcher } from '@main/ipc/presence'
 import { getMainWindow } from '@main/window'
 
@@ -34,8 +32,12 @@ function currentSummary(): ConfigSummary {
   const summary = summarize(config, missing)
   return {
     ...summary,
-    // 采集状态以运行时为准：配了目录但 watcher 起不来（权限/盘符没了）时不能报"正在监听"
-    collectorState: config.gameDir ? collector.collectorState : 'unconfigured'
+    // 采集状态以聊天监听运行时为准：配了目录但监听还没挂上时不能报"正在监听"
+    collectorState: config.gameDir
+      ? isChatlogIngestRunning()
+        ? 'watching'
+        : 'idle'
+      : 'unconfigured'
   }
 }
 
@@ -114,18 +116,11 @@ export function registerConfigIpc(): void {
     // 配好目录立刻把库升级成可写，不然用户得重启一次才能开始记账
     initDatabase(true)
 
-    // 目录换了就先把旧 watcher 摘掉再挂新的，绝不允许两套监听同时跑
+    // 目录换了就先把旧的角色轮询摘掉再挂新的，绝不允许两套监听同时跑
     if (inspection.dataDir) {
-      collector.start(inspection.dataDir, baseDir())
       startPresenceWatcher(inspection.dataDir)
-      // 刚配好目录时把历史归档补进来：用户配完就能看到过去的账，而不是从今天开始
-      void backfillArchives(inspection.dataDir)
-        .then((stats) => {
-          if (stats.imported > 0) notifyLedgerChanged()
-        })
-        .catch((error) => logError('backfill', error))
     } else {
-      collector.reset()
+      stopPresenceWatcher()
     }
 
     return { ok: true, summary: currentSummary() }
@@ -135,7 +130,7 @@ export function registerConfigIpc(): void {
     const cleared = clearGameDir(baseDir())
     if (!cleared.ok) return cleared
 
-    collector.reset()
+    stopChatlogIngest()
     stopPresenceWatcher()
 
     const summary = currentSummary()
