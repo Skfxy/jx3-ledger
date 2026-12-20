@@ -73,12 +73,12 @@ function scheduleSave(position: { x: number; y: number }): void {
   saveTimer = setTimeout(flush, SAVE_DELAY)
 }
 
-function loadBallWindow(): void {
+function loadBallWindow(win: BrowserWindow): void {
   const devUrl = process.env['ELECTRON_RENDERER_URL']
   if (devUrl) {
-    void ball?.loadURL(`${devUrl}#/float-ball`)
+    void win.loadURL(`${devUrl}#/float-ball`)
   } else {
-    void ball?.loadFile(join(__dirname, '../renderer/index.html'), { hash: '/float-ball' })
+    void win.loadFile(join(__dirname, '../renderer/index.html'), { hash: '/float-ball' })
   }
 }
 
@@ -121,13 +121,14 @@ export function createFloatBall(baseDir: string): FloatBallState {
   // 球不该出现在 Alt+Tab 与任务视图里
   win.setSkipTaskbar(true)
 
-  loadBallWindow()
+  // 必须先把 ball 指向新窗口再加载：load 发生在下一帧，首次创建时 ball 还是 null
+  ball = win
+  loadBallWindow(win)
 
   win.on('closed', () => {
     if (ball === win) ball = null
   })
 
-  ball = win
   screenBall(state)
   return state
 }
