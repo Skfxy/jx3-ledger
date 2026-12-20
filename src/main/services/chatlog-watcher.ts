@@ -61,6 +61,8 @@ export type ChatSignal =
       file: string
       time: number
       cents: number
+      /** 同一时刻附近还伴随休闲点/帮会资金/任务/物品奖励，多半是日常奖励而不是工资 */
+      rewardBundle?: boolean
       text?: string
     }
   | {
@@ -273,9 +275,10 @@ export class ChatlogWatcher {
       const { stable, rows } = readChatRowsStable(file, since, this.pageSize)
       if (!stable) return { added: total, complete: false }
       if (rows.length === 0) break
-      for (const row of rows) {
+      for (let index = 0; index < rows.length; index += 1) {
+        const row = rows[index]
         this.cursors.set(file, row.time)
-        this.emit(characterKey, file, row)
+        this.emit(characterKey, file, row, rows, index)
         total += 1
       }
       this.stats.rows += rows.length
@@ -284,7 +287,13 @@ export class ChatlogWatcher {
     return { added: total, complete: true }
   }
 
-  private emit(characterKey: string, file: string, row: ChatRow): void {
+  private emit(
+    characterKey: string,
+    file: string,
+    row: ChatRow,
+    batch?: ChatRow[],
+    index?: number
+  ): void {
     const push = (signal: ChatSignal): void => {
       this.stats.signals += 1
       this.options.onSignal(signal)
@@ -336,7 +345,17 @@ export class ChatlogWatcher {
     if (type === 'MSG_MONEY') {
       const cents = parseMoneyGain(text)
       if (cents !== null) {
-        push({ kind: 'money-gain', characterKey, file, time, cents, text })
+        const rewardBundle =
+          batch !== undefined && index !== undefined ? isRewardBundle(batch, index) : false
+        push({
+          kind: 'money-gain',
+          characterKey,
+          file,
+          time,
+          cents,
+          ...(rewardBundle ? { rewardBundle: true } : {}),
+          text
+        })
         return
       }
     }
@@ -358,6 +377,39 @@ export class ChatlogWatcher {
       push({ kind: 'subsidy', characterKey, file, time, subsidy, text })
     }
   }
+}
+
+/**
+ * 判断一笔到账是不是「日常/任务奖励批次」的一部分。
+ * 真机样本：休闲点、帮会资金、周任务活跃、赛季荣誉、你获得：[物品] 与 250 金/1041.67 金
+ * 几乎总在同一两秒内一起出现；工资到账则通常是单独一条（旁边最多有离队/团队聊天）。
+ * 没有这层区分的话，「团长没发结算信号、直接发工资」的兜底规则会把打本途中的
+ * 任务/活动奖励误当成工资给场次收口。
+ */
+const REWARD_BUNDLE_TYPES = new Set([
+  'MSG_CONTRIBUTE',
+  'MSG_TONG_FUND',
+  'MSG_REPUTATION',
+  'MSG_ARCHITECTURE'
+])
+const REWARD_BUNDLE_SYS =
+  /周任务活跃|赛季荣誉|历练值|你已完成了\[|账号共享任务\[|代币道具|奇遇/
+const REWARD_BUNDLE_ITEM = /^你获得[：:]\s*\[/
+const REWARD_BUNDLE_WINDOW_SECONDS = 2
+
+function isRewardBundle(rows: ChatRow[], index: number): boolean {
+  const current = rows[index]
+  if (!current) return false
+  for (let i = 0; i < rows.length; i += 1) {
+    if (i === index) continue
+    const other = rows[i]
+    if (!other || Math.abs(other.time - current.time) > REWARD_BUNDLE_WINDOW_SECONDS) continue
+    if (REWARD_BUNDLE_TYPES.has(other.type)) return true
+    const otherText = (other.text ?? '').trim()
+    if (other.type === 'MSG_SYS' && REWARD_BUNDLE_SYS.test(otherText)) return true
+    if (other.type === 'MSG_ITEM' && REWARD_BUNDLE_ITEM.test(otherText)) return true
+  }
+  return false
 }
 
 /** 便捷方法：从库里读一遍历史，返回按时间排序的结算（启动补账用） */

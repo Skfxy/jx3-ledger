@@ -222,6 +222,29 @@ describe('事件唤醒、强制补扫与原文携带', () => {
       watcher.stop()
     }
   })
+
+  it('到账同秒伴随休闲点/任务奖励时标记为 rewardBundle，独立工资不标', () => {
+    const { dataDir, file } = makeDataDir()
+    const now = Math.floor(Date.now() / 1000) - 60
+    append(file, [
+      { hash: 1, type: 'MSG_CONTRIBUTE', time: now, text: '你获得了休闲点：200' },
+      { hash: 2, type: 'MSG_MONEY', time: now, text: '你获得：104167。' },
+      { hash: 3, type: 'MSG_SYS', time: now + 1, text: '周任务活跃[洛阳之战·25人普通]：2/5' },
+      { hash: 4, type: 'MSG_MONEY', time: now + 600, text: '你获得：97000。' }
+    ])
+    const signals: ChatSignal[] = []
+    const watcher = new ChatlogWatcher({ onSignal: (signal) => signals.push(signal), pollMs: 999999 })
+    try {
+      watcher.start(dataDir)
+      const gains = signals.filter((signal) => signal.kind === 'money-gain')
+      expect(gains).toHaveLength(2)
+      if (gains[0].kind !== 'money-gain' || gains[1].kind !== 'money-gain') throw new Error('类型不符')
+      expect(gains[0].rewardBundle).toBe(true)
+      expect(gains[1].rewardBundle).toBeUndefined()
+    } finally {
+      watcher.stop()
+    }
+  })
 })
 
 describe('collectSettlements', () => {

@@ -18,6 +18,10 @@ import type { ChatSignal } from '@main/services/chatlog-watcher'
  *
  * 场次是「会话」而不是「一段连续时间」：真机上 12-02 进本后一直没退团，
  * 12-08 的结算广播落在同一个拍团模式里，所以一场的边界由**结算**划定。
+ *
+ * 2026-12-20 补充：团长可以跳过「发起收入分配」直接发工资，此时聊天里只有一条
+ * 独立的 `你获得：97000。`（970 金）。没有结算信号时，用会话兜底收口：
+ * 拍团会话内已经拿到副本名、开场满 5 分钟、到账 ≥ 50 金，且不是休闲点/任务奖励批次。
  */
 
 type Db = Database.Database
@@ -85,6 +89,10 @@ export const LEGACY_WAIT_SECONDS = 600
 export const POST_SETTLE_TAIL_SECONDS = 600
 /** 同一场重算的窗口：10 分钟（副本之间至少隔十几分钟） */
 export const SETTLE_REUSE_WINDOW_SECONDS = 600
+/** 没有结算信号时，直接发工资的到账门槛：50 金（小怪/拾取一般是 10 金） */
+export const DIRECT_WAGE_MIN_CENTS = 50 * 100
+/** 没有结算信号时，至少要进本/拿到副本名这么久才认直接发工资 */
+export const DIRECT_WAGE_MIN_ELAPSED_SECONDS = 300
 /** 这么久没有任何动静就当成新的一场 */
 const SESSION_IDLE_SECONDS = 4 * 3600
 /** 没抓到进本消息时，这么近的副本名可以借用 */
@@ -157,13 +165,32 @@ export class ChatlogLedger {
       }
 
       case 'money-gain': {
-        const session = this.sessions.get(signal.characterKey)
-        if (!session || session.finalizedAt !== null) return { action: 'skipped', reason: 'no-pending' }
-        if (session.pendingAt === null) return { action: 'skipped', reason: 'no-pending' }
-        if (signal.time - session.pendingAt > session.pendingWait) {
-          return { action: 'skipped', reason: 'too-late' }
+        let session = this.liveSession(signal.characterKey, signal.time)
+        if (!session && this.hasRecentDungeon(signal.characterKey, signal.time)) {
+          session = this.startSession(signal.characterKey, signal.time)
         }
-        // 单位是分
+        if (!session || session.finalizedAt !== null) return { action: 'skipped', reason: 'no-pending' }
+
+        if (session.pendingAt !== null) {
+          if (signal.time - session.pendingAt > session.pendingWait) {
+            return { action: 'skipped', reason: 'too-late' }
+          }
+          // 单位是分
+          return this.settle(
+            signal.characterKey,
+            session,
+            Math.round(signal.cents / 100),
+            signal.time,
+            signal.file,
+            signal.text
+          )
+        }
+
+        // 没有收到「发起收入分配 / 邮件发工资」：团长直接发了工资。
+        // 必须同时满足：有副本名、开场满 5 分钟、到账 ≥ 50 金、不是日常奖励批次。
+        if (!isDirectWageCandidate(session, signal)) {
+          return { action: 'skipped', reason: 'no-pending' }
+        }
         return this.settle(
           signal.characterKey,
           session,
@@ -197,6 +224,12 @@ export class ChatlogLedger {
       default:
         return { action: 'skipped', reason: 'unknown-signal' }
     }
+  }
+
+  /** 最近 6 小时内见过副本名（进本消息没抓到时的兜底） */
+  private hasRecentDungeon(characterKey: string, time: number): boolean {
+    const adopted = this.lastDungeon.get(characterKey)
+    return adopted !== undefined && time - adopted.time <= DUNGEON_ADOPT_SECONDS
   }
 
   /** 取当前场次；太久没动静就当没有 */
@@ -374,6 +407,16 @@ export class ChatlogLedger {
   private nowSeconds(): number {
     return this.options.now ? this.options.now() : Date.now()
   }
+}
+
+function isDirectWageCandidate(
+  session: RaidSession,
+  signal: Extract<ChatSignal, { kind: 'money-gain' }>
+): boolean {
+  if (session.dungeon === null) return false
+  if (signal.rewardBundle) return false
+  if (signal.cents < DIRECT_WAGE_MIN_CENTS) return false
+  return signal.time - session.startedAt >= DIRECT_WAGE_MIN_ELAPSED_SECONDS
 }
 
 function newSession(time: number): RaidSession {

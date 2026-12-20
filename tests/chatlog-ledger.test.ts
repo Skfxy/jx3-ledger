@@ -158,6 +158,63 @@ describe('场次三段式：进本 → 结算信号 → 到账', () => {
     expect(outcome.reason).toBe('no-pending')
     expect(handle.db.prepare('SELECT COUNT(*) AS c FROM raids').get()).toEqual({ c: 0 })
   })
+
+  it('团长直接发工资（没有结算信号）：大额独立到账按副本收口', () => {
+    const handle = makeDb()
+    const ledger = makeLedger(handle)
+    ledger.handle(raidStart(T_START))
+    ledger.handle(raidName(T_START + 60, '10人普通洛阳之战'))
+    const outcome = ledger.handle(moneyGain(T_SETTLE, 97000))
+
+    expect(outcome.action).toBe('created')
+    const raid = handle.db
+      .prepare('SELECT dungeon_name, income_total, ended_at FROM raids')
+      .get() as { dungeon_name: string; income_total: number; ended_at: string }
+    expect(raid.dungeon_name).toBe('10人普通洛阳之战')
+    expect(raid.income_total).toBe(970)
+    expect(raid.ended_at).toBe(isoOf(T_SETTLE))
+  })
+
+  it('没有进本消息但最近有副本名，直接发工资也能兜底收口', () => {
+    const handle = makeDb()
+    const ledger = makeLedger(handle)
+    ledger.handle(raidName(T_START, '25人普通洛阳之战'))
+    const outcome = ledger.handle(moneyGain(T_START + 1200, 97000))
+
+    expect(outcome.action).toBe('created')
+    const raid = handle.db
+      .prepare('SELECT dungeon_name, income_total FROM raids')
+      .get() as { dungeon_name: string; income_total: number }
+    expect(raid.dungeon_name).toBe('25人普通洛阳之战')
+    expect(raid.income_total).toBe(970)
+  })
+
+  it('直接发工资：奖励批次里的到账不算工资', () => {
+    const handle = makeDb()
+    const ledger = makeLedger(handle)
+    ledger.handle(raidStart(T_START))
+    ledger.handle(raidName(T_START + 60, '25人普通洛阳之战'))
+    const outcome = ledger.handle({
+      ...moneyGain(T_SETTLE, 104167),
+      rewardBundle: true
+    })
+
+    expect(outcome.reason).toBe('no-pending')
+    expect(handle.db.prepare('SELECT COUNT(*) AS c FROM raids').get()).toEqual({ c: 0 })
+  })
+
+  it('直接发工资：开场不满 5 分钟或没有副本名不收口', () => {
+    const handle = makeDb()
+    const ledger = makeLedger(handle)
+
+    ledger.handle(raidStart(T_START))
+    ledger.handle(raidName(T_START + 10, '25人普通洛阳之战'))
+    expect(ledger.handle(moneyGain(T_START + 120, 97000)).reason).toBe('no-pending')
+
+    ledger.handle(raidStart(T_SETTLE))
+    expect(ledger.handle(moneyGain(T_SETTLE + 400, 97000)).reason).toBe('no-pending')
+    expect(handle.db.prepare('SELECT COUNT(*) AS c FROM raids').get()).toEqual({ c: 0 })
+  })
 })
 
 describe('支出', () => {

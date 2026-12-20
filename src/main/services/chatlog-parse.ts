@@ -122,11 +122,22 @@ export function parseSettlement(text: string): Settlement | null {
 /**
  * `你获得：N。` 里的 N（单位：分）。
  * 只认纯数字：拾取消息是 `你获得：[物品] × 4。`，正则天然排除。
+ * 兼容游戏聊天栏偶尔渲染出的 `你获得：970 金 0 银 0 铜。` 写法：
+ * 1 金 = 100 分，1 银 = 1 分，1 铜 = 0.01 分（到账文案通常铜为 0）。
  */
 export function parseMoneyGain(text: string): number | null {
-  const matched = /^你获得[：:]\s*([\d,]+)\s*。?$/.exec(text.trim())
-  if (!matched) return null
-  return parseAmount(matched[1])
+  const trimmed = text.trim()
+  const plain = /^你获得[：:]\s*([\d,]+)\s*。?$/.exec(trimmed)
+  if (plain) return parseAmount(plain[1])
+
+  const units = /^你获得[：:]\s*(\d+)\s*金\s*(\d+)\s*银\s*(\d+)\s*铜\s*。?$/.exec(trimmed)
+  if (!units) return null
+  const gold = parseAmount(units[1])
+  const silver = parseAmount(units[2])
+  const copper = parseAmount(units[3])
+  if (gold === null || silver === null || copper === null) return null
+  const cents = Math.round(gold * CENTS_PER_GOLD + silver + copper / 100)
+  return Number.isSafeInteger(cents) ? cents : null
 }
 
 /** 这句话是不是这一场的工资到账（值恰好等于 底薪 × 100 分） */

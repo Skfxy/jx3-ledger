@@ -84,6 +84,11 @@ describe('parseMoneyGain', () => {
     expect(parseMoneyGain('你获得：[风语·坠宵熔锭（内攻）] × 4。')).toBeNull()
   })
 
+  it('聊天栏渲染出的金银铜写法也能折算成分', () => {
+    expect(parseMoneyGain('你获得：970 金 0 银 0 铜。')).toBe(97000)
+    expect(parseMoneyGain('你获得：1 金 2 银 3 铜')).toBe(102)
+  })
+
   it('工资 = 底薪 × 100 分，两条实测都吻合', () => {
     const hero = parseSettlement(HERO_SETTLEMENT)
     const normal = parseSettlement(NORMAL_SETTLEMENT)
