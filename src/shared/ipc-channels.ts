@@ -87,7 +87,7 @@ export const IPC = {
   FLOATBALL_GET: 'float-ball:get',
   /** 悬浮球：开 / 关，立即生效 */
   FLOATBALL_SET_ENABLED: 'float-ball:set-enabled',
-  /** 悬浮球：拖动位移（DIP） */
+  /** 悬浮球：拖动到屏幕绝对坐标（DIP），只传位置不传尺寸 */
   FLOATBALL_MOVE: 'float-ball:move',
   /** 悬浮球：单击 → 显示 / 隐藏主窗口 */
   FLOATBALL_CLICK: 'float-ball:click',

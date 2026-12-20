@@ -168,19 +168,16 @@ export function setFloatBallEnabled(baseDir: string, enabled: boolean): FloatBal
 }
 
 /**
- * 拖动：渲染层只发位移（CSS px = DIP），这里换 setBounds。
- * 每帧都发也不会抖——setBounds 在同步拖动时是系统级移动，比改窗口内容便宜。
+ * 拖到某个屏幕坐标：实际移动整个窗口，而不是移动窗口里的球。
+ *
+ * 窗口只有 56×56，如果只在渲染层 translate 球体，球一超出窗口边界就会被裁成
+ * 半圆/方块，所以拖动过程中每帧把窗口跟到指针位置，球始终在窗口正中。
  */
-export function moveFloatBall(dx: number, dy: number): FloatBallState {
+export function dragFloatBallTo(x: number, y: number): FloatBallState {
   const state = currentState()
   if (!ball || ball.isDestroyed()) return state
 
-  const bounds = ball.getBounds()
-  const next = clampToVisible(
-    { x: bounds.x + Math.round(dx), y: bounds.y + Math.round(dy) },
-    BALL_SIZE,
-    workAreas()
-  )
+  const next = clampToVisible({ x: Math.round(x), y: Math.round(y) }, BALL_SIZE, workAreas())
   ball.setBounds({ x: next.x, y: next.y, width: BALL_SIZE, height: BALL_SIZE })
   scheduleSave(next)
   return { enabled: true, ...next }

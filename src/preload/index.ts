@@ -166,9 +166,9 @@ const api = {
     /** 开 / 关悬浮球，立即生效 */
     setEnabled: (enabled: boolean): Promise<FloatBallState> =>
       ipcRenderer.invoke(IPC.FLOATBALL_SET_ENABLED, enabled),
-    /** 拖动位移（CSS px = DIP），主进程负责钳制与落盘 */
-    move: (dx: number, dy: number): Promise<FloatBallState> =>
-      ipcRenderer.invoke(IPC.FLOATBALL_MOVE, { dx, dy }),
+    /** 拖动到屏幕绝对坐标（DIP），主进程负责钳制与落盘 */
+    move: (x: number, y: number): Promise<FloatBallState> =>
+      ipcRenderer.invoke(IPC.FLOATBALL_MOVE, { x, y }),
     /** 单击：显示 / 隐藏主窗口 */
     click: (): void => ipcRenderer.send(IPC.FLOATBALL_CLICK),
     /** 右键菜单 */

@@ -8,8 +8,9 @@ import { useAppStore } from '@renderer/stores/app'
  * 这个 56×56 的窗口只有三种动作：单击、拖动、右键。三者的判别都在这里：
  * 位移超过 4px 才算拖动，否则松手按单击处理——手抖一下不该把主窗口弹出来。
  *
- * 拖动时只改自己的 `transform`，松手才把总位移交给主进程一次。
- * 每帧一次 IPC 会让窗口位置和鼠标之间持续差一帧，看起来就是"球在拖影"。
+ * 拖动时直接让主进程移动整个窗口：球体本身始终待在 56×56 窗口正中，
+ * 不再用 CSS transform 把球推出窗口边界（那会在拖动时被裁成半圆/方块）。
+ * 坐标用 screenX/screenY，窗口跟着指针移动时不会产生坐标反馈抖动。
  */
 
 const MOVE_THRESHOLD = 4
@@ -27,42 +28,45 @@ const ballTitle = computed(
   () => `${roleSummary.value} · 单击显示 / 隐藏账本 · 右键菜单 · 拖动可移动`
 )
 
-const offset = ref({ x: 0, y: 0 })
 const dragging = ref(false)
 
+// 固定住按下时手指在球内的偏移：之后窗口左上角 = 指针屏幕坐标 - 这个偏移
 let origin = { x: 0, y: 0 }
+let grab = { x: 0, y: 0 }
 let moved = false
 
 function onPointerDown(event: PointerEvent): void {
   if (event.button !== 0) return
   dragging.value = true
   moved = false
-  origin = { x: event.clientX, y: event.clientY }
-  offset.value = { x: 0, y: 0 }
+  origin = { x: event.screenX, y: event.screenY }
+  grab = { x: event.clientX, y: event.clientY }
   ;(event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId)
 }
 
 function onPointerMove(event: PointerEvent): void {
   if (!dragging.value) return
-  const dx = event.clientX - origin.x
-  const dy = event.clientY - origin.y
+  const dx = event.screenX - origin.x
+  const dy = event.screenY - origin.y
   if (!moved && Math.abs(dx) + Math.abs(dy) < MOVE_THRESHOLD) return
   moved = true
-  offset.value = { x: dx, y: dy }
+  // 直接移动整个悬浮球窗口，避免球在 56×56 窗口里被裁成半圆/方块
+  void window.electronAPI.floatBall.move(event.screenX - grab.x, event.screenY - grab.y)
 }
 
 function onPointerUp(event: PointerEvent): void {
   if (!dragging.value) return
   dragging.value = false
-  const dx = event.clientX - origin.x
-  const dy = event.clientY - origin.y
-  offset.value = { x: 0, y: 0 }
 
   if (!moved) {
     window.electronAPI.floatBall.click()
     return
   }
-  void window.electronAPI.floatBall.move(dx, dy)
+  void window.electronAPI.floatBall.move(event.screenX - grab.x, event.screenY - grab.y)
+}
+
+function onPointerCancel(): void {
+  dragging.value = false
 }
 
 function onContextMenu(event: MouseEvent): void {
@@ -113,12 +117,11 @@ onBeforeUnmount(() => {
   <div
     class="ball"
     :class="{ dragging }"
-    :style="{ transform: `translate(${offset.x}px, ${offset.y}px)` }"
     :title="ballTitle"
     @pointerdown="onPointerDown"
     @pointermove="onPointerMove"
     @pointerup="onPointerUp"
-    @pointercancel="onPointerUp"
+    @pointercancel="onPointerCancel"
     @contextmenu="onContextMenu"
     @wheel="onWheel"
   >

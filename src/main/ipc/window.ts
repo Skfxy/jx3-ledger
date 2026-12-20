@@ -5,7 +5,7 @@ import { getMainWindow } from '@main/window'
 import { readFloatBall } from '@main/services/app-config'
 import {
   createFloatBall,
-  moveFloatBall,
+  dragFloatBallTo,
   popupFloatBallMenu,
   setFloatBallEnabled,
   toggleMainWindow
@@ -37,15 +37,15 @@ export function registerWindowIpc(): void {
     return setFloatBallEnabled(app.getPath('userData'), enabled === true)
   })
 
-  ipcMain.handle(IPC.FLOATBALL_MOVE, (_event, delta: unknown): FloatBallState => {
-    // 位移必须是有限数：NaN 会把窗口扔到屏幕外，而且用户再也点不到
-    const value = (delta ?? {}) as { dx?: unknown; dy?: unknown }
-    const dx = Number(value.dx)
-    const dy = Number(value.dy)
-    if (!Number.isFinite(dx) || !Number.isFinite(dy)) {
+  ipcMain.handle(IPC.FLOATBALL_MOVE, (_event, position: unknown): FloatBallState => {
+    // 坐标必须是有限数：NaN 会把窗口扔到屏幕外，而且用户再也点不到
+    const value = (position ?? {}) as { x?: unknown; y?: unknown }
+    const x = Number(value.x)
+    const y = Number(value.y)
+    if (!Number.isFinite(x) || !Number.isFinite(y)) {
       return createFloatBall(app.getPath('userData'))
     }
-    return moveFloatBall(dx, dy)
+    return dragFloatBallTo(x, y)
   })
 
   ipcMain.on(IPC.FLOATBALL_CLICK, () => {
