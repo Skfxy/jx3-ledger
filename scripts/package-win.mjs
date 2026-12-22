@@ -27,7 +27,8 @@ function run(command, args) {
 
 run('npx', ['electron-builder', '--win', '--dir'])
 
-const exePath = resolve(root, 'release/win-unpacked/jx3-ledger.exe')
+const exeName = '话游-剑三本地账册.exe'
+const exePath = resolve(root, 'release/win-unpacked', exeName)
 console.log(`\n> rcedit ${exePath}`)
 await rcedit(exePath, {
   icon: resolve(root, 'build/icon.ico'),
@@ -36,7 +37,7 @@ await rcedit(exePath, {
     FileDescription: '话游-剑三本地账册',
     ProductName: '话游-剑三本地账册',
     LegalCopyright: 'Copyright © 2026 xnyf',
-    OriginalFilename: 'jx3-ledger.exe'
+    OriginalFilename: exeName
   },
   'file-version': pkg.version,
   'product-version': pkg.version

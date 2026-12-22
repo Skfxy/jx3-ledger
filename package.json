@@ -1,6 +1,6 @@
 {
   "name": "jx3-ledger",
-  "version": "0.3.7",
+  "version": "1.0.0",
   "description": "话游-剑三本地账册 - 读取茗伊金团记录，自动记录 PVE 副本收支",
   "main": "./out/main/index.js",
   "author": "xnyf",

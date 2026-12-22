@@ -29,7 +29,7 @@ extraResources:
     to: tray.png
 
 win:
-  executableName: jx3-ledger
+  executableName: 话游-剑三本地账册
   # 正式图标由 scripts/generate-icon.mjs 从母版 build/icon-source.png 生成
   icon: build/icon.ico
   # 本机无符号链接特权，electron-builder 解不开 winCodeSign 缓存，
