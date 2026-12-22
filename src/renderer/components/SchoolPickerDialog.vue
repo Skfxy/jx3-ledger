@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import type { PendingCharacter } from '@shared/types'
+import XinfaLabel from '@renderer/components/XinfaLabel.vue'
 import { XINFA_OPTIONS } from '@renderer/utils/xinfa-icons'
 
 /**
@@ -120,7 +121,9 @@ function later(): void {
           @change="(value: string) => pick(item, value)"
         >
           <el-option-group v-for="group in groups" :key="group.school" :label="group.school">
-            <el-option v-for="name in group.names" :key="name" :label="name" :value="name" />
+            <el-option v-for="name in group.names" :key="name" :label="name" :value="name">
+              <XinfaLabel :name="name" />
+            </el-option>
           </el-option-group>
         </el-select>
       </div>

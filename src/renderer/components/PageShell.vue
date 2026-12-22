@@ -1,13 +1,14 @@
 <script setup lang="ts">
 /**
- * 页面骨架：统一标题、说明与占位区。
- * 框架阶段各页面用它占位；M3 实现具体界面时逐步替换内部的 slot。
+ * 页面骨架：统一标题、说明与内容卡片。
  */
 interface Props {
   title: string
   description: string
-  /** 关联的需求编号，如 FR-03-1，便于对照 doc/requirements.md */
-  requirement?: string
+  /** 标题上方的小号引导文字，例如「个人账本」 */
+  eyebrow?: string
+  /** 内容区不再套白卡：由页面自己排卡片（账本页的指标卡 + 明细面板） */
+  bare?: boolean
 }
 
 defineProps<Props>()
@@ -17,15 +18,13 @@ defineProps<Props>()
   <section class="page">
     <header class="page-head">
       <div>
+        <div v-if="eyebrow" class="eyebrow">{{ eyebrow }}</div>
         <h2 class="title">{{ title }}</h2>
         <p class="desc">{{ description }}</p>
       </div>
-      <el-tag v-if="requirement" size="small" type="info" effect="plain">
-        {{ requirement }}
-      </el-tag>
     </header>
 
-    <div class="page-body">
+    <div class="page-body" :class="{ 'is-bare': bare }">
       <slot>
         <el-empty description="框架已就位，功能待实现" :image-size="96" />
       </slot>
@@ -37,7 +36,7 @@ defineProps<Props>()
 .page {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
   /* 用 flex 撑满而不是 height:100%：父级是 flex 容器时后者拿不到确定高度 */
   flex: 1;
   min-height: 0;
@@ -50,17 +49,28 @@ defineProps<Props>()
   gap: 16px;
 }
 
+.eyebrow {
+  margin-bottom: 3px;
+  color: var(--app-primary);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+}
+
 .title {
   margin: 0 0 4px;
-  font-size: 18px;
-  font-weight: 600;
+  font-size: 25px;
+  font-weight: 800;
+  letter-spacing: -0.4px;
+  line-height: 1.3;
+  color: var(--app-text);
 }
 
 .desc {
   margin: 0;
-  font-size: 13px;
+  font-size: 12.5px;
   line-height: 1.6;
-  color: var(--el-text-color-secondary);
+  color: var(--app-text-2);
 }
 
 .page-body {
@@ -71,9 +81,20 @@ defineProps<Props>()
   flex-direction: column;
   /* 内容比可视区高时在卡片内部滚，不要溢出到卡片外面 */
   overflow-y: auto;
-  padding: 16px;
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: 8px;
-  background: var(--el-bg-color);
+  padding: 16px 18px;
+  border: 1px solid var(--app-line);
+  border-radius: 18px;
+  background: var(--app-card);
+  box-shadow: var(--app-shadow-card);
+}
+
+.page-body.is-bare {
+  min-height: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
 }
 </style>

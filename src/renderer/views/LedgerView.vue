@@ -60,6 +60,53 @@ const sort = reactive<{ by: RaidSortField; order: 'asc' | 'desc' }>({
 const page = ref(1)
 const pageSize = ref(50)
 
+type PeriodKey = 'week' | 'month' | 'quarter' | 'all'
+const periodOptions: Array<{ key: PeriodKey; label: string }> = [
+  { key: 'week', label: '本周' },
+  { key: 'month', label: '本月' },
+  { key: 'quarter', label: '三个月' },
+  { key: 'all', label: '全部' }
+]
+
+/** 快捷区间：按本地日期算，周日算作一周的最后一天，周一是一周起点 */
+function periodRange(key: PeriodKey): [string, string] | null {
+  const today = dayjs()
+  if (key === 'week') {
+    const monday = today.subtract((today.day() + 6) % 7, 'day')
+    return [monday.format('YYYY-MM-DD'), today.format('YYYY-MM-DD')]
+  }
+  if (key === 'month') {
+    return [today.startOf('month').format('YYYY-MM-DD'), today.format('YYYY-MM-DD')]
+  }
+  if (key === 'quarter') {
+    return [today.subtract(3, 'month').format('YYYY-MM-DD'), today.format('YYYY-MM-DD')]
+  }
+  return null
+}
+
+/** 当前筛选区间正好等于某个快捷区间时高亮它，否则（自定义/URL 带入）不加高亮 */
+const activePeriod = computed<PeriodKey | null>(() => {
+  for (const option of periodOptions) {
+    const range = periodRange(option.key)
+    if (!range && !filter.range) return option.key
+    if (
+      range &&
+      filter.range &&
+      range[0] === filter.range[0] &&
+      range[1] === filter.range[1]
+    ) {
+      return option.key
+    }
+  }
+  return null
+})
+
+function setPeriod(key: PeriodKey): void {
+  if (showMock.value) return
+  filter.range = periodRange(key)
+  applyFilters()
+}
+
 /**
  * 从其他页面跳过来时，URL 里带着筛选条件（角色页带 `?character=`，
  * 统计页还带 `?from=&to=`），落地就把筛选项填上。
@@ -431,329 +478,386 @@ function goRaidDetail(row: LedgerRowData): void {
 
 <template>
   <PageShell
-    title="账本"
+    eyebrow="个人账本"
+    title="我的账本"
     description="每场副本一条记录：日期、角色、副本、收入、支出、净额，以及这笔账是自动识别还是手动补记的。"
-    requirement="FR-03-2 / FR-03-3 / FR-03-4 / FR-04"
+    bare
   >
     <div class="ledger">
-      <div class="toolbar">
-        <el-select
-          v-model="filter.character"
-          class="filter"
-          size="small"
-          placeholder="全部角色"
-          clearable
-          :disabled="showMock"
-          @change="applyFilters"
-        >
-          <el-option v-for="name in characters" :key="name" :label="name" :value="name" />
-        </el-select>
-
-        <el-date-picker
-          v-model="filter.range"
-          class="range"
-          size="small"
-          type="daterange"
-          value-format="YYYY-MM-DD"
-          start-placeholder="开始日期"
-          end-placeholder="结束日期"
-          :disabled="showMock"
-          @change="applyFilters"
-        />
-
-        <div class="spacer" />
-
-        <el-tooltip content="人工补记一场：忘了开工具也能入账" placement="top">
-          <span>
-            <el-button
-              size="small"
-              type="primary"
-              :disabled="showMock"
-              data-testid="manual-button"
-              @click="manualOpen = true"
-            >
-              记一笔
-            </el-button>
-          </span>
-        </el-tooltip>
-      </div>
-
-      <div class="stats">
-        <div class="stat">
-          <span class="stat-label">场次</span>
-          <span class="stat-value">{{ view.aggregates.count }}</span>
+      <section class="stats">
+        <div class="stat-card">
+          <div class="stat-top">
+            <span class="stat-label">账本场次</span>
+            <span class="stat-tag">当前范围</span>
+          </div>
+          <div class="stat-value">{{ view.aggregates.count }}<small>场</small></div>
+          <div class="stat-foot">当前筛选范围内全部记录</div>
         </div>
-        <div class="stat">
-          <span class="stat-label">总收入</span>
-          <span class="stat-value income">
+
+        <div class="stat-card">
+          <div class="stat-top">
+            <span class="stat-label">总收入</span>
+            <span class="stat-tag green">已到账</span>
+          </div>
+          <div class="stat-value green">
             <GoldText :value="view.aggregates.incomeTotal" />
-          </span>
+          </div>
+          <div class="stat-foot">当前筛选范围内 · 仅含实际到账</div>
         </div>
-        <div class="stat">
-          <span class="stat-label">总支出</span>
-          <span class="stat-value expense">
+
+        <div class="stat-card">
+          <div class="stat-top">
+            <span class="stat-label">总支出</span>
+            <span class="stat-tag rose">已花费</span>
+          </div>
+          <div class="stat-value">
             <GoldText :value="view.aggregates.expenseTotal" />
-          </span>
+          </div>
+          <div class="stat-foot">当前筛选范围内 · 只认你花出去的钱</div>
         </div>
-        <div class="stat">
-          <span class="stat-label">总净额</span>
-          <span class="stat-value" :class="view.aggregates.netTotal >= 0 ? 'income' : 'expense'">
+
+        <div class="stat-card">
+          <div class="stat-top">
+            <span class="stat-label">总净额</span>
+            <span class="stat-tag slate">净收益</span>
+          </div>
+          <div
+            class="stat-value"
+            :class="view.aggregates.netTotal > 0 ? 'green' : view.aggregates.netTotal < 0 ? 'rose' : ''"
+          >
             <GoldText :value="view.aggregates.netTotal" show-plus />
-          </span>
+          </div>
+          <div class="stat-foot">收入 − 支出，含列表全部场次</div>
         </div>
-        <div class="stat-note">合计与下方列表一致，含已排除场次</div>
-      </div>
+      </section>
 
-      <el-table
-        v-if="rows.length > 0 || loading"
-        ref="tableRef"
-        v-loading="loading"
-        :data="rows"
-        row-key="id"
-        size="small"
-        class="table"
-        :row-class-name="rowClass"
-        show-summary
-        :summary-method="summaryMethod"
-        @sort-change="onSortChange"
-        @expand-change="onExpandChange"
-      >
-        <el-table-column type="expand" width="26">
-          <template #default="{ row }">
-            <div class="expense-detail">
-              <template v-if="hasExpenseData(row.id)">
-                <div
-                  v-for="(item, index) in expenseItems(row.id)"
-                  :key="index"
-                  class="expense-item"
-                >
-                  <GoldText class="expense-amount" :value="item.amount" />
-                  <span class="expense-sep">·</span>
-                  <span class="expense-name">{{ item.label }}</span>
-                </div>
-                <p v-if="expenseItems(row.id).length === 0" class="expense-empty">
-                  这一场没有支出
-                </p>
-              </template>
-              <p v-else class="expense-empty">正在读明细…</p>
-            </div>
-          </template>
-        </el-table-column>
+      <section class="panel">
+        <div class="panel-head">
+          <div class="panel-title">
+            <h2>账本明细</h2>
+            <span class="count-pill">共 {{ view.total }} 条记录</span>
+          </div>
+          <div class="segmented">
+            <button
+              v-for="option in periodOptions"
+              :key="option.key"
+              type="button"
+              :class="{ active: activePeriod === option.key }"
+              :disabled="showMock"
+              @click="setPeriod(option.key)"
+            >
+              {{ option.label }}
+            </button>
+          </div>
+        </div>
 
-        <!-- 列序按「哪天 → 谁 → 打了什么 → 多少钱 → 钱怎么来的」走 -->
-        <el-table-column prop="endedAt" label="日期" width="84" sortable="custom">
-          <template #default="{ row }">
-            <div class="date-cell">
-              <span class="date-main mono">{{ dateOf(row) }}</span>
-              <span class="date-sub mono">{{ timeOf(row) }}</span>
-            </div>
-          </template>
-        </el-table-column>
-
-        <el-table-column prop="character" label="角色" min-width="180" sortable="custom">
-          <template #default="{ row }">
-            <div class="character">
-              <img
-                v-if="visualOf(row).url"
-                class="xinfa-icon"
-                :src="visualOf(row).url!"
-                :alt="row.xinfa"
-                :title="`${schoolOf(row)} · ${row.xinfa}`"
-              />
-              <span
-                v-else
-                class="xinfa-fallback"
-                :style="{ backgroundColor: visualOf(row).color }"
-                :title="row.xinfa || '未识别心法'"
-              >
-                {{ visualOf(row).short }}
-              </span>
-              <div class="character-text">
-                <!-- 排除状态并进角色这一格；来源另成一列，不再在这里重复标「手记」 -->
-                <span class="character-name">
-                  {{ row.character }}
-                  <span v-if="row.status === 'excluded'" class="mini-tag danger">已排除</span>
-                </span>
-                <span class="character-sub">{{ row.server }}</span>
-              </div>
-            </div>
-          </template>
-        </el-table-column>
-
-        <el-table-column prop="dungeon" label="副本" min-width="190" sortable="custom">
-          <template #default="{ row }">
-            <div class="dungeon">
-              <span class="dungeon-name" :title="row.dungeon">{{ row.dungeon }}</span>
-            </div>
-            <span v-if="teamLine(row)" class="dungeon-sub">
-              {{ teamLine(row) }}
-            </span>
-          </template>
-        </el-table-column>
-
-        <el-table-column prop="income" label="个人收入" width="126" align="right" sortable="custom">
-          <template #default="{ row }">
-            <div v-if="isEditing(row, 'income')" class="cell-editor">
-              <el-input
-                v-model="editValue"
-                size="small"
-                autofocus
-                :disabled="saving"
-                data-testid="income-input"
-                @keyup.enter="commitEdit"
-                @keyup.esc="cancelEdit"
-                @blur="commitEdit"
-              />
-            </div>
-            <div v-else class="cell-money">
-              <span :class="row.income > 0 ? 'money-in' : 'dim'">
-                <GoldText :value="row.income" />
-              </span>
-              <el-icon
-                v-if="canAdjust(row)"
-                class="pencil"
-                data-testid="income-edit"
-                @click="startEdit(row, 'income')"
-              >
-                <EditPen />
-              </el-icon>
-            </div>
-          </template>
-        </el-table-column>
-
-        <el-table-column
-          prop="expense"
-          label="个人支出"
-          width="126"
-          align="right"
-          sortable="custom"
-        >
-          <template #default="{ row }">
-            <div v-if="isEditing(row, 'expense')" class="cell-editor">
-              <el-input
-                v-model="editValue"
-                size="small"
-                autofocus
-                :disabled="saving"
-                data-testid="expense-input"
-                @keyup.enter="commitEdit"
-                @keyup.esc="cancelEdit"
-                @blur="commitEdit"
-              />
-            </div>
-            <div v-else class="cell-money">
-              <el-tooltip
-                v-if="row.expense > 0"
-                content="点开看这笔钱买到了什么"
-                placement="top"
-              >
-                <span
-                  class="money-out expense-link"
-                  data-testid="expense-toggle"
-                  @click="toggleExpense(row)"
-                >
-                  <GoldText :value="row.expense" />
-                </span>
-              </el-tooltip>
-              <span v-else class="dim"><GoldText :value="row.expense" /></span>
-              <el-icon
-                v-if="canAdjust(row)"
-                class="pencil"
-                data-testid="expense-edit"
-                @click="startEdit(row, 'expense')"
-              >
-                <EditPen />
-              </el-icon>
-            </div>
-          </template>
-        </el-table-column>
-
-        <el-table-column prop="net" label="净额" width="130" align="right" sortable="custom">
-          <template #default="{ row }">
-            <span class="net" :class="{ positive: row.net > 0, negative: row.net < 0 }">
-              <GoldText :value="row.net" show-plus />
-            </span>
-          </template>
-        </el-table-column>
-
-        <!-- 钱是怎么进来的：自动从聊天记录识别，还是自己补记 -->
-        <el-table-column label="来源" width="96">
-          <template #default="{ row }">
-            <span class="source-tag" :class="row.source === 'manual' ? 'is-manual' : ''">
-              {{ sourceText(row) }}
-            </span>
-          </template>
-        </el-table-column>
-
-        <el-table-column label="详情" width="62" align="center">
-          <template #default="{ row }">
-            <el-button link type="primary" size="small" @click="goRaidDetail(row)">查看</el-button>
-          </template>
-        </el-table-column>
-      </el-table>
-
-      <!-- 空库：新手引导。筛不出东西是另一回事，别把两件事混成一句话 -->
-      <div v-else-if="!hasFilter" class="empty">
-        <p class="empty-title">还没有账本记录</p>
-        <p class="empty-desc">{{ emptyText }}</p>
-
-        <ol class="empty-steps">
-          <li class="empty-step">
-            <span class="step-index">1</span>
-            <div class="step-text">
-              <span class="step-title">选一次游戏目录</span>
-              <span class="step-desc">指向剑网三安装位置，工具只读，不改游戏文件</span>
-            </div>
-          </li>
-          <li class="empty-step">
-            <span class="step-index">2</span>
-            <div class="step-text">
-              <span class="step-title">正常打完一场副本</span>
-              <span class="step-desc">游戏写入金团记录时，工具自动收下来</span>
-            </div>
-          </li>
-          <li class="empty-step">
-            <span class="step-index">3</span>
-            <div class="step-text">
-              <span class="step-title">回来核对金额</span>
-              <span class="step-desc">收入、花费、净额都能手动修正</span>
-            </div>
-          </li>
-        </ol>
-
-        <el-button type="primary" @click="goSetup">去配置游戏目录</el-button>
-        <el-button v-if="isDev" link type="info" @click="showMock = !showMock">
-          {{ showMock ? '看空态' : '看示例数据' }}
-        </el-button>
-      </div>
-
-      <!-- 有筛选但没命中：给一条退路，别把人扔回新手引导 -->
-      <div v-else class="empty">
-        <p class="empty-title">没有符合条件的记录</p>
-        <p class="empty-desc">当前筛选条件下一条都没有。换个范围，或者清掉筛选看看全部。</p>
-        <el-button @click="resetFilters">清空筛选</el-button>
-      </div>
-
-      <div v-if="rows.length > 0 || hasFilter" class="pager">
-        <span v-if="showMock" class="pager-note">示例数据不分页</span>
-        <template v-else>
-          <span class="pager-note">
-            共 {{ view.total }} 条，全部合计
-            <GoldText :value="view.aggregates.netTotal" show-plus size="sm" />
-          </span>
-          <el-pagination
-            v-model:current-page="page"
-            v-model:page-size="pageSize"
-            :total="view.total"
-            :page-sizes="[20, 50, 100, 200]"
-            layout="sizes, prev, pager, next"
+        <div class="toolbar">
+          <el-select
+            v-model="filter.character"
+            class="filter"
             size="small"
-            background
-            @current-change="load"
-            @size-change="applyFilters"
+            placeholder="全部角色"
+            clearable
+            :disabled="showMock"
+            @change="applyFilters"
+          >
+            <el-option v-for="name in characters" :key="name" :label="name" :value="name" />
+          </el-select>
+
+          <el-date-picker
+            v-model="filter.range"
+            class="range"
+            size="small"
+            type="daterange"
+            value-format="YYYY-MM-DD"
+            start-placeholder="开始日期"
+            end-placeholder="结束日期"
+            :disabled="showMock"
+            @change="applyFilters"
           />
-        </template>
-      </div>
+
+          <div class="spacer" />
+
+          <el-button v-if="showMock" link type="info" @click="showMock = !showMock">
+            看空态
+          </el-button>
+
+          <el-tooltip content="人工补记一场：忘了开工具也能入账" placement="top">
+            <span>
+              <el-button
+                size="small"
+                type="primary"
+                :disabled="showMock"
+                data-testid="manual-button"
+                @click="manualOpen = true"
+              >
+                <el-icon><Plus /></el-icon>
+                记一笔
+              </el-button>
+            </span>
+          </el-tooltip>
+        </div>
+
+        <div v-if="rows.length > 0 || loading" class="table-wrap">
+          <el-table
+            ref="tableRef"
+            v-loading="loading"
+            :data="rows"
+            row-key="id"
+            size="small"
+            class="table"
+            :row-class-name="rowClass"
+            show-summary
+            :summary-method="summaryMethod"
+            @sort-change="onSortChange"
+            @expand-change="onExpandChange"
+          >
+            <el-table-column type="expand" width="26">
+              <template #default="{ row }">
+                <div class="expense-detail">
+                  <template v-if="hasExpenseData(row.id)">
+                    <span class="detail-label">支出明细</span>
+                    <div class="expense-items">
+                      <div
+                        v-for="(item, index) in expenseItems(row.id)"
+                        :key="index"
+                        class="expense-chip"
+                      >
+                        <span class="expense-name">{{ item.label }}</span>
+                        <GoldText class="expense-amount" :value="item.amount" />
+                      </div>
+                      <p v-if="expenseItems(row.id).length === 0" class="expense-empty">
+                        这一场没有支出
+                      </p>
+                    </div>
+                  </template>
+                  <p v-else class="expense-empty">正在读明细…</p>
+                </div>
+              </template>
+            </el-table-column>
+
+            <!-- 列序按「哪天 → 谁 → 打了什么 → 多少钱 → 钱怎么来的」走 -->
+            <el-table-column prop="endedAt" label="日期" width="90" sortable="custom">
+              <template #default="{ row }">
+                <div class="date-cell">
+                  <span class="date-main mono">{{ dateOf(row) }}</span>
+                  <span class="date-sub mono">{{ timeOf(row) }}</span>
+                </div>
+              </template>
+            </el-table-column>
+
+            <el-table-column prop="character" label="角色" min-width="182" sortable="custom">
+              <template #default="{ row }">
+                <div class="character">
+                  <img
+                    v-if="visualOf(row).url"
+                    class="xinfa-icon"
+                    :src="visualOf(row).url!"
+                    :alt="row.xinfa"
+                    :title="`${schoolOf(row)} · ${row.xinfa}`"
+                  />
+                  <span
+                    v-else
+                    class="xinfa-fallback"
+                    :style="{ backgroundColor: visualOf(row).color }"
+                    :title="row.xinfa || '未识别心法'"
+                  >
+                    {{ visualOf(row).short }}
+                  </span>
+                  <div class="character-text">
+                    <!-- 排除状态并进角色这一格；来源另成一列，不再在这里重复标「手记」 -->
+                    <span class="character-name">
+                      {{ row.character }}
+                      <span v-if="row.status === 'excluded'" class="mini-tag danger">已排除</span>
+                    </span>
+                    <span class="character-sub">{{ row.server }}</span>
+                  </div>
+                </div>
+              </template>
+            </el-table-column>
+
+            <el-table-column prop="dungeon" label="副本" min-width="142" sortable="custom">
+              <template #default="{ row }">
+                <div class="dungeon">
+                  <span class="dungeon-name" :title="row.dungeon">{{ row.dungeon }}</span>
+                </div>
+                <span v-if="teamLine(row)" class="dungeon-sub">
+                  {{ teamLine(row) }}
+                </span>
+              </template>
+            </el-table-column>
+
+            <el-table-column
+              prop="income"
+              label="个人收入"
+              width="132"
+              align="right"
+              sortable="custom"
+            >
+              <template #default="{ row }">
+                <div v-if="isEditing(row, 'income')" class="cell-editor">
+                  <el-input
+                    v-model="editValue"
+                    size="small"
+                    autofocus
+                    :disabled="saving"
+                    data-testid="income-input"
+                    @keyup.enter="commitEdit"
+                    @keyup.esc="cancelEdit"
+                    @blur="commitEdit"
+                  />
+                </div>
+                <div v-else class="cell-money">
+                  <span :class="row.income > 0 ? 'money-in' : 'dim'">
+                    <GoldText :value="row.income" />
+                  </span>
+                  <el-icon
+                    v-if="canAdjust(row)"
+                    class="pencil"
+                    data-testid="income-edit"
+                    @click="startEdit(row, 'income')"
+                  >
+                    <EditPen />
+                  </el-icon>
+                </div>
+              </template>
+            </el-table-column>
+
+            <el-table-column
+              prop="expense"
+              label="个人支出"
+              width="132"
+              align="right"
+              sortable="custom"
+            >
+              <template #default="{ row }">
+                <div v-if="isEditing(row, 'expense')" class="cell-editor">
+                  <el-input
+                    v-model="editValue"
+                    size="small"
+                    autofocus
+                    :disabled="saving"
+                    data-testid="expense-input"
+                    @keyup.enter="commitEdit"
+                    @keyup.esc="cancelEdit"
+                    @blur="commitEdit"
+                  />
+                </div>
+                <div v-else class="cell-money">
+                  <el-tooltip
+                    v-if="row.expense > 0"
+                    content="点开看这笔钱买到了什么"
+                    placement="top"
+                  >
+                    <span
+                      class="money-out expense-link"
+                      data-testid="expense-toggle"
+                      @click="toggleExpense(row)"
+                    >
+                      <GoldText :value="row.expense" />
+                    </span>
+                  </el-tooltip>
+                  <span v-else class="dim"><GoldText :value="row.expense" /></span>
+                  <el-icon
+                    v-if="canAdjust(row)"
+                    class="pencil"
+                    data-testid="expense-edit"
+                    @click="startEdit(row, 'expense')"
+                  >
+                    <EditPen />
+                  </el-icon>
+                </div>
+              </template>
+            </el-table-column>
+
+            <el-table-column prop="net" label="净额" width="130" align="right" sortable="custom">
+              <template #default="{ row }">
+                <span class="net" :class="{ positive: row.net > 0, negative: row.net < 0 }">
+                  <GoldText :value="row.net" show-plus />
+                </span>
+              </template>
+            </el-table-column>
+
+            <!-- 钱是怎么进来的：自动从聊天记录识别，还是自己补记 -->
+            <el-table-column label="来源" width="96">
+              <template #default="{ row }">
+                <span class="source-tag" :class="row.source === 'manual' ? 'is-manual' : ''">
+                  {{ sourceText(row) }}
+                </span>
+              </template>
+            </el-table-column>
+
+            <el-table-column label="详情" width="62" align="center">
+              <template #default="{ row }">
+                <el-button link type="primary" size="small" @click="goRaidDetail(row)">查看</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+        </div>
+
+        <!-- 空库：新手引导。筛不出东西是另一回事，别把两件事混成一句话 -->
+        <div v-else-if="!hasFilter" class="empty">
+          <p class="empty-title">还没有账本记录</p>
+          <p class="empty-desc">{{ emptyText }}</p>
+
+          <ol class="empty-steps">
+            <li class="empty-step">
+              <span class="step-index">1</span>
+              <div class="step-text">
+                <span class="step-title">选一次游戏目录</span>
+                <span class="step-desc">指向剑网三安装位置，工具只读，不改游戏文件</span>
+              </div>
+            </li>
+            <li class="empty-step">
+              <span class="step-index">2</span>
+              <div class="step-text">
+                <span class="step-title">正常打完一场副本</span>
+                <span class="step-desc">游戏写入金团记录时，工具自动收下来</span>
+              </div>
+            </li>
+            <li class="empty-step">
+              <span class="step-index">3</span>
+              <div class="step-text">
+                <span class="step-title">回来核对金额</span>
+                <span class="step-desc">收入、花费、净额都能手动修正</span>
+              </div>
+            </li>
+          </ol>
+
+          <el-button type="primary" @click="goSetup">去配置游戏目录</el-button>
+          <el-button v-if="isDev" link type="info" @click="showMock = !showMock">
+            {{ showMock ? '看空态' : '看示例数据' }}
+          </el-button>
+        </div>
+
+        <!-- 有筛选但没命中：给一条退路，别把人扔回新手引导 -->
+        <div v-else class="empty">
+          <p class="empty-title">没有符合条件的记录</p>
+          <p class="empty-desc">当前筛选条件下一条都没有。换个范围，或者清掉筛选看看全部。</p>
+          <el-button @click="resetFilters">清空筛选</el-button>
+        </div>
+
+        <div v-if="rows.length > 0 || hasFilter" class="pager">
+          <span v-if="showMock" class="pager-note">示例数据不分页</span>
+          <template v-else>
+            <span class="pager-note">
+              共 {{ view.total }} 条，全部合计
+              <GoldText :value="view.aggregates.netTotal" show-plus size="sm" />
+            </span>
+            <el-pagination
+              v-model:current-page="page"
+              v-model:page-size="pageSize"
+              :total="view.total"
+              :page-sizes="[20, 50, 100, 200]"
+              layout="sizes, prev, pager, next"
+              size="small"
+              background
+              @current-change="load"
+              @size-change="applyFilters"
+            />
+          </template>
+        </div>
+      </section>
     </div>
   </PageShell>
 
@@ -766,48 +870,650 @@ function goRaidDetail(row: LedgerRowData): void {
 .ledger {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  /* 撑满 PageShell 的内容区：高度确定，下面的表格才有东西可收缩 */
+  gap: 14px;
   flex: 1;
   min-height: 0;
 }
 
+/* ===== 顶部四张指标卡 ===== */
+.stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  flex: none;
+}
+
+.stat-card {
+  position: relative;
+  overflow: hidden;
+  padding: 15px 16px 14px;
+  border: 1px solid var(--app-line);
+  border-radius: 18px;
+  background: var(--app-card);
+  box-shadow: var(--app-shadow-card);
+}
+
+.stat-card::after {
+  content: '';
+  position: absolute;
+  right: -32px;
+  top: -36px;
+  width: 104px;
+  height: 104px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(103, 122, 255, 0.1), transparent 68%);
+  pointer-events: none;
+}
+
+.stat-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.stat-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--app-text-2);
+}
+
+.stat-tag {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #eef1ff;
+  color: #5263e8;
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.stat-tag.green {
+  background: #e8f8f0;
+  color: #0d8f5b;
+}
+
+.stat-tag.rose {
+  background: #ffeef2;
+  color: #d63f5d;
+}
+
+.stat-tag.slate {
+  background: #f1f4fa;
+  color: #6c7690;
+}
+
+.stat-value {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 35px;
+  color: var(--app-text);
+  font-size: 25px;
+  font-weight: 800;
+  letter-spacing: -0.5px;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.stat-value small {
+  margin-left: 2px;
+  color: var(--app-muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.stat-value.green {
+  color: var(--app-success);
+}
+
+.stat-value.rose {
+  color: var(--app-danger);
+}
+
+.stat-foot {
+  margin-top: 7px;
+  color: var(--app-muted);
+  font-size: 11px;
+}
+
+/* ===== 明细面板：白卡 + 分段筛选 + 表格 ===== */
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1;
+  min-height: 0;
+  padding: 16px 18px 14px;
+  border: 1px solid var(--app-line);
+  border-radius: 18px;
+  background: var(--app-card);
+  box-shadow: var(--app-shadow-card);
+}
+
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.panel-title {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.panel-title h2 {
+  margin: 0;
+  color: var(--app-text);
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.2px;
+}
+
+.count-pill {
+  padding: 2px 9px;
+  border: 1px solid #e8ecf6;
+  border-radius: 999px;
+  background: #f2f5fc;
+  color: #697389;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid #e9edf7;
+  border-radius: 999px;
+  background: #f1f4fb;
+}
+
+.segmented button {
+  padding: 5px 13px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #687287;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 0.16s ease,
+    color 0.16s ease,
+    box-shadow 0.16s ease;
+}
+
+.segmented button:hover:not(:disabled) {
+  color: var(--app-primary);
+}
+
+.segmented button.active {
+  background: var(--app-grad);
+  color: #fff;
+  box-shadow: 0 4px 10px rgba(80, 105, 255, 0.28);
+}
+
+.segmented button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+/* ===== 筛选工具栏 ===== */
+.toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: none;
+}
+
+.filter {
+  width: 136px;
+}
+
+.range {
+  width: 236px;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.toolbar :deep(.el-select__wrapper),
+.toolbar :deep(.el-input__wrapper) {
+  min-height: 32px;
+  border-radius: 10px;
+  background: #f8f9fd;
+  box-shadow: 0 0 0 1px #e4e9f4 inset;
+  font-size: 12px;
+}
+
+.toolbar :deep(.el-select__wrapper.is-focused),
+.toolbar :deep(.el-input__wrapper.is-focus) {
+  background: #fff;
+  box-shadow:
+    0 0 0 1px #8f9fff inset,
+    0 0 0 3px rgba(91, 108, 255, 0.12);
+}
+
+.toolbar :deep(.el-date-editor .el-range-input) {
+  font-size: 12px;
+  background: transparent;
+}
+
+.toolbar :deep(.el-date-editor .el-range-separator) {
+  color: var(--app-muted);
+}
+
+.toolbar .el-button .el-icon {
+  margin-right: 4px;
+}
+
+/* ===== 表格 ===== */
+.table-wrap {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--app-line-soft);
+  border-radius: 14px;
+}
+
+.table {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  --el-table-bg-color: transparent;
+  --el-table-tr-bg-color: transparent;
+  --el-table-header-bg-color: #fafbfe;
+  --el-table-row-hover-bg-color: #f8faff;
+  --el-table-border-color: #f1f3f9;
+  --el-table-header-text-color: #8a93a7;
+  --el-table-text-color: #2c3445;
+}
+
+.table :deep(.el-table__inner-wrapper::before) {
+  display: none;
+}
+
+.table :deep(th.el-table__cell) {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--app-line);
+  background: #fafbfe;
+  color: #8a93a7;
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.2px;
+}
+
+.table :deep(td.el-table__cell) {
+  padding: 12px 0;
+  border-bottom: 1px solid #f1f3f9;
+}
+
+.table :deep(.el-table__body tr:last-child > td.el-table__cell) {
+  border-bottom: 0;
+}
+
+.table :deep(.el-table__body tr:hover > td.el-table__cell) {
+  background-color: #f8faff;
+}
+
+.table :deep(.el-table__footer-wrapper td.el-table__cell) {
+  padding: 11px 0;
+  border-top: 1px solid var(--app-line);
+  background: #fafbfe;
+  color: #333c4f;
+  font-weight: 700;
+}
+
+.table :deep(.el-table__footer .cell) {
+  color: #333c4f;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.date-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1.35;
+}
+
+.date-main {
+  color: #2c3445;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.date-sub {
+  color: #929bb0;
+  font-size: 11px;
+}
+
+.character {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.xinfa-icon {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  object-fit: cover;
+  box-shadow:
+    0 4px 9px rgba(60, 72, 120, 0.14),
+    0 0 0 1px #edf0f8;
+}
+
+.xinfa-fallback {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: 0 4px 9px rgba(60, 72, 120, 0.14);
+}
+
+.character-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  line-height: 1.35;
+}
+
+.character-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #252c3c;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.character-sub {
+  color: #8f98ab;
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mini-tag {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.mini-tag.danger {
+  background: #ffeef2;
+  color: #d63f5d;
+}
+
+.dungeon {
+  line-height: 1.4;
+}
+
+.dungeon-name {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  color: #252c3c;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dungeon-sub {
+  display: inline-block;
+  max-width: 100%;
+  margin-top: 4px;
+  padding: 1px 6px;
+  overflow: hidden;
+  border-radius: 5px;
+  background: #f3f6fc;
+  color: #7c869b;
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.source-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #e8f8f0;
+  color: #0d8f5b;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.source-tag.is-manual {
+  background: #fff4df;
+  color: #b3730b;
+}
+
+.cell-money {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-right: 14px;
+  font-size: 14.5px;
+  font-weight: 700;
+  letter-spacing: -0.2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.money-in {
+  color: var(--app-success);
+}
+
+.money-out {
+  color: #2b3344;
+}
+
+.cell-money .dim {
+  color: #a0a8b9;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.expense-link {
+  cursor: pointer;
+  border-bottom: 1px dashed rgba(43, 51, 68, 0.28);
+  line-height: 1.25;
+  transition: color 0.15s ease;
+}
+
+.expense-link:hover {
+  color: var(--app-primary);
+  border-bottom-color: var(--app-primary);
+}
+
+/* 铅笔平时藏起来，hover 整行时才轻推一把显出来，避免一屏灰点抢数字的戏 */
+.pencil {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  opacity: 0.35;
+  color: var(--app-muted);
+  cursor: pointer;
+  transition:
+    opacity 0.15s ease,
+    color 0.15s ease;
+}
+
+.table :deep(.el-table__row:hover) .pencil {
+  opacity: 1;
+}
+
+.pencil:hover {
+  color: var(--app-primary);
+}
+
+/* 行内编辑：输入框保持右对齐，和只在数字上动手的习惯对齐 */
+.cell-editor {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.cell-editor :deep(.el-input) {
+  width: 98px;
+}
+
+.cell-editor :deep(.el-input__wrapper) {
+  padding: 0 6px;
+  border-radius: 8px;
+}
+
+.cell-editor :deep(.el-input__inner) {
+  text-align: right;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.net {
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.2px;
+  color: #2c3445;
+}
+
+.net.positive {
+  color: #242b3a;
+}
+
+.net.negative {
+  color: var(--app-danger);
+}
+
+/* 排除场次弱化显示，但别低到看不清名字（还要能点进去改回来） */
+.table :deep(.row-excluded) {
+  opacity: 0.58;
+}
+
+.table :deep(.row-excluded:hover) {
+  opacity: 1;
+}
+
+/* 没有支出明细的行不显示展开箭头，也别留一块死缩进 */
+.table :deep(.row-no-expand .el-table__expand-icon) {
+  display: none;
+}
+
+/* ===== 展开后的支出明细 ===== */
+.expense-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 16px 12px 46px;
+  background: #f8f9fe;
+}
+
+.detail-label {
+  color: #8a93a7;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.expense-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.expense-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border: 1px solid #e7ebf6;
+  border-radius: 10px;
+  background: #fff;
+  color: #4b556a;
+  font-size: 12px;
+  box-shadow: 0 2px 6px rgba(84, 102, 170, 0.04);
+}
+
+.expense-amount {
+  color: var(--app-danger);
+  font-weight: 700;
+}
+
+.expense-empty {
+  margin: 0;
+  color: var(--app-muted);
+  font-size: 12px;
+}
+
+/* ===== 空态引导 ===== */
 .empty {
   flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 40px 24px 56px;
-  /* 外层 PageShell 已经是白卡片，这里不再套第二层边框 */
-  border: none;
-  border-radius: 10px;
-  background: transparent;
+  padding: 32px 20px 44px;
   text-align: center;
 }
 
 .empty-title {
-  margin: 0;
+  margin: 0 0 6px;
   font-size: 16px;
   font-weight: 600;
+  color: var(--app-text);
 }
 
 .empty-desc {
-  margin: 0 0 14px;
+  margin: 0 0 18px;
   max-width: 420px;
   font-size: 13px;
   line-height: 1.6;
-  color: var(--el-text-color-secondary);
+  color: var(--app-text-2);
 }
 
 .empty-steps {
-  margin: 0 0 18px;
-  padding: 0;
-  list-style: none;
   display: flex;
   flex-direction: column;
   gap: 10px;
+  width: min(100%, 360px);
+  margin: 0 0 20px;
+  padding: 0;
+  list-style: none;
   text-align: left;
 }
 
@@ -818,467 +1524,101 @@ function goRaidDetail(row: LedgerRowData): void {
 }
 
 .step-index {
+  flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
-  margin-top: 1px;
+  width: 22px;
+  height: 22px;
   border-radius: 50%;
-  background: var(--el-color-primary-light-9);
-  color: var(--el-color-primary);
+  background: #eef1ff;
+  color: var(--app-primary);
   font-size: 11px;
-  font-weight: 600;
-  flex: none;
+  font-weight: 700;
 }
 
 .step-text {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
 }
 
 .step-title {
   font-size: 13px;
-  color: var(--el-text-color-primary);
+  font-weight: 600;
+  color: var(--app-text);
 }
 
 .step-desc {
   font-size: 12px;
-  line-height: 1.5;
-  color: var(--el-text-color-secondary);
+  color: var(--app-muted);
 }
 
-.toolbar {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 8px;
-}
-
-.filter {
-  width: 140px;
-}
-
-.range {
-  width: 226px;
-}
-
-.spacer {
-  flex: 1;
-}
-
-.stats {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.stat {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 10px 14px;
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: 8px;
-  background: var(--el-bg-color);
-}
-
-.stat-label {
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
-}
-
-.stat-value {
-  font-size: 18px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.2px;
-}
-
-.stat-note {
-  flex: none;
-  max-width: 96px;
-  font-size: 11px;
-  line-height: 1.5;
-  color: var(--el-text-color-placeholder);
-}
-
-.table {
-  flex: 1;
-  min-height: 0;
-}
-
-/* 行悬停只改背景，且给一个很短的过渡，扫列表时不闪 */
-.table :deep(.el-table__row) {
-  transition: background-color 120ms ease;
-}
-
-/* 表头退成说明文字：不给底色、不加粗，视线第一眼落在数字上 */
-.table :deep(th.el-table__cell) {
-  padding: 10px 0;
-  font-size: 12px;
-  font-weight: 400;
-  letter-spacing: 0.2px;
-  color: var(--el-text-color-secondary);
-  background: transparent;
-  border-bottom: 1px solid var(--el-border-color-lighter);
-}
-
-/* 行高是本轮的核心：单元格上下各 14px，行距撑开后标签就可以少一半 */
-.table :deep(td.el-table__cell) {
-  padding: 14px 0;
-  border-bottom: 1px solid var(--el-border-color-lighter);
-}
-
-.table :deep(.el-table__body tr:hover > td.el-table__cell) {
-  background-color: var(--el-fill-color-light);
-}
-
-.table :deep(.el-table__footer .cell) {
-  font-variant-numeric: tabular-nums;
-  color: var(--el-text-color-regular);
-}
-
-.mono {
-  font-variant-numeric: tabular-nums;
-}
-
-/* 门派文字列已删：心法图标本身就是门派标识，再写一遍门派名是重复信息。
-   图标现在承担「第一眼的门派识别」，从 26px 提到 30px。 */
-.character {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.xinfa-icon {
-  width: 30px;
-  height: 30px;
-  border-radius: 6px;
-  flex: none;
-  /* 原图 48px，缩小后加一圈内描边，浅色背景下轮廓不糊 */
-  box-shadow: inset 0 0 0 1px var(--el-border-color-lighter);
-}
-
-.xinfa-fallback {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  font-size: 12px;
-  font-weight: 600;
-  color: #fff;
-  flex: none;
-}
-
-.character-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  line-height: 1.3;
-  min-width: 0;
-  overflow: hidden;
-}
-
-.character-name {
-  font-size: 13px;
-  color: var(--el-text-color-primary);
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-}
-
-/* 「已排除」「手记」这种一句话说明：只占名字后面一点点位置，不另起一列 */
-.mini-tag {
-  flex: none;
-  padding: 0 4px;
-  border-radius: 3px;
-  font-size: 10px;
-  line-height: 1.5;
-  font-weight: 500;
-  color: var(--el-text-color-secondary);
-  background: var(--el-fill-color-light);
-}
-
-.mini-tag.danger {
-  color: var(--el-color-danger);
-  background: var(--el-color-danger-light-9);
-}
-
-.character-sub {
-  font-size: 11px;
-  color: var(--el-text-color-secondary);
-  /* 区服 + 心法 + 时间拼一行，宁可省略也不要折成两行把行高撑歪 */
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* 日期两行：上面是哪天，下面是几点结束。列表扫起来先看天，再对时刻 */
-.date-cell {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  line-height: 1.3;
-}
-
-.date-main {
-  font-size: 13px;
-  color: var(--el-text-color-primary);
-}
-
-.date-sub {
-  font-size: 11px;
-  color: var(--el-text-color-secondary);
-}
-
-/* 来源列：细边小标签，不做实心胶囊——实心灰块在白底表格里像一块污渍，
-   描边能表达"这是个标签"又不抢金额的注意力 */
-.source-tag {
-  display: inline-flex;
-  align-items: center;
-  padding: 0 5px;
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: 5px;
-  font-size: 11px;
-  line-height: 17px;
-  white-space: nowrap;
-  color: var(--el-text-color-secondary);
-}
-
-/* 手记的那条是自己补的，边和字换成暖色，扫一眼能分辨 */
-.source-tag.is-manual {
-  border-color: var(--el-color-warning-light-5);
-  color: var(--el-color-warning-dark-2);
-}
-
-.dim {
-  font-size: 12px;
-  color: var(--el-text-color-placeholder);
-}
-
-.dungeon {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-/* 副本名不折行：折了会把下面的规格文字顶到第三行，整列行高全歪 */
-.dungeon-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 13px;
-  color: var(--el-text-color-primary);
-}
-
-.dungeon-sub {
-  display: block;
-  margin-top: 2px;
-  font-size: 11px;
-  color: var(--el-text-color-secondary);
-}
-
-/* 没有支出就没有可展开的内容，箭头藏起来，省得白点一次 */
-.table :deep(.row-no-expand .el-table__expand-icon) {
-  visibility: hidden;
-}
-
-.expense-link {
-  color: inherit;
-  cursor: pointer;
-  border-bottom: 1px dashed transparent;
-  line-height: 1.4;
-  transition: border-color 120ms ease;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .expense-link:hover {
-    border-bottom-color: var(--el-border-color);
-  }
-}
-
-/* 金额是这张表的主角：字号和字重都往上抬，行距换来的空间花在这里；
-   带上金砖/元宝图标后 17px 会撑破两段式的行，压到 15px 靠字重顶住分量 */
-.cell-money {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  width: 100%;
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: -0.2px;
-  /* 给绝对定位的铅笔让开位置，否则悬停时会盖住最后一位数字 */
-  padding-right: 16px;
-}
-
-.cell-money .money-in {
-  color: var(--el-color-success);
-}
-
-.cell-money .money-out {
-  color: var(--el-text-color-primary);
-}
-
-/* 0 元不该和真金白银一样重：压成常规字重和灰字，扫列表时自动跳过 */
-.cell-money .dim {
-  font-weight: 500;
-  color: var(--el-text-color-placeholder);
-}
-
-/* 铅笔常驻但压得很淡：全透明会让用户永远发现不了这里能改。
-   绝对定位是为了不占列宽——金额列加宽 12px 就够把行尾的操作按钮挤出屏幕。 */
-.pencil {
-  position: absolute;
-  right: 0;
-  top: 50%;
-  transform: translateY(-50%);
-  flex: none;
-  font-size: 12px;
-  color: var(--el-text-color-placeholder);
-  cursor: pointer;
-  opacity: 0.4;
-  transition:
-    opacity 120ms ease,
-    color 120ms ease;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .table :deep(.el-table__row:hover) .pencil {
-    opacity: 1;
-  }
-}
-
-.pencil:hover {
-  color: var(--el-color-primary);
-}
-
-.cell-editor :deep(.el-input__wrapper) {
-  padding: 0 6px;
-}
-
-.cell-editor :deep(.el-input__inner) {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-
-.expense-detail {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  /* 选择列 36 + 展开列 26，让明细与上方内容左对齐 */
-  padding: 6px 12px 8px 62px;
-  background: var(--el-fill-color-lighter);
-}
-
-.expense-item {
-  display: flex;
-  align-items: baseline;
-  gap: 5px;
-  font-size: 12px;
-  color: var(--el-text-color-regular);
-}
-
-.expense-amount {
-  min-width: 62px;
-  text-align: right;
-  font-weight: 600;
-  color: var(--el-color-danger);
-}
-
-.expense-sep {
-  color: var(--el-text-color-secondary);
-}
-
-.expense-empty {
-  margin: 0;
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
-}
-
-.income {
-  color: var(--el-color-success);
-}
-
-.expense {
-  color: var(--el-color-danger);
-}
-
-.dim {
-  color: var(--el-text-color-secondary);
-}
-
-.source {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  line-height: 1.2;
-}
-
-/* 状态用胶囊表达，替代「图标 + 文字」：一眼分得出自动/手动，占位还更小 */
-.source-pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 3px 10px;
-  border-radius: 999px;
-  font-size: 12px;
-  line-height: 1.4;
-  white-space: nowrap;
-}
-
-.source-pill.auto {
-  color: var(--el-color-success);
-  background: var(--el-color-success-light-9);
-}
-
-.source-pill.manual {
-  color: var(--el-color-warning);
-  background: var(--el-color-warning-light-9);
-}
-
-.excluded-tag {
-  font-size: 11px;
-  color: var(--el-color-danger);
-  opacity: 0.85;
-}
-
-/* 已排除的场次整行压暗：一列标签不够醒目，扫列表时容易漏 */
-.table :deep(.is-excluded) {
-  opacity: 0.55;
-}
-
-/* 净额是收入减支出的结果，不该和收入抢绿色：正向用常规字色、字号略小，只有亏了才报警 */
-.net {
-  font-size: 14px;
-  font-weight: 500;
-}
-
-.net.positive {
-  color: var(--el-text-color-regular);
-}
-
-.net.negative {
-  color: var(--el-color-danger);
-}
-
+/* ===== 分页 ===== */
 .pager {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
   flex: none;
+  flex-wrap: wrap;
+  padding-top: 2px;
 }
 
 .pager-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-size: 12px;
-  color: var(--el-text-color-secondary);
+  color: #778196;
+}
+
+.pager :deep(.el-pagination) {
+  --el-pagination-bg-color: #fff;
+  --el-pagination-button-disabled-bg-color: #fff;
+  font-weight: 600;
+}
+
+.pager :deep(.el-pagination.is-background .el-pager li) {
+  min-width: 28px;
+  height: 28px;
+  border: 1px solid #e4e9f4;
+  border-radius: 9px;
+  background: #fff;
+  color: #657087;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.pager :deep(.el-pagination.is-background .el-pager li.is-active) {
+  border-color: transparent;
+  background: var(--app-grad);
+  color: #fff;
+  box-shadow: 0 4px 10px rgba(80, 105, 255, 0.26);
+}
+
+.pager :deep(.el-pagination.is-background .btn-prev),
+.pager :deep(.el-pagination.is-background .btn-next) {
+  border: 1px solid #e4e9f4;
+  border-radius: 9px;
+  background: #fff;
+}
+
+.pager :deep(.el-pagination .el-select__wrapper) {
+  min-height: 28px;
+  border-radius: 8px;
+  font-size: 11.5px;
+}
+
+@media (max-width: 1080px) {
+  .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .stats {
+    grid-template-columns: 1fr;
+  }
 }
 </style>

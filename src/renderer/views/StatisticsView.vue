@@ -195,7 +195,6 @@ onUnmounted(() => {
   <PageShell
     title="统计"
     description="只统计计入统计的场次：5 人本、手动标成「不计入」的都不会进来。"
-    requirement="FR-05"
   >
     <div v-loading="loading" class="wrap">
       <div class="range-row">

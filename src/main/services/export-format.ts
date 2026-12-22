@@ -1,6 +1,7 @@
 import dayjs from 'dayjs'
 import { Workbook } from 'exceljs'
 import type { ExportFormat, LedgerRowData, RaidAggregates } from '@shared/types'
+import { APP_DISPLAY_NAME } from '@shared/constants'
 
 /**
  * 导出的三种形态（E05-S1）。
@@ -116,7 +117,7 @@ export function toCsv(rows: LedgerRowData[], aggregates: RaidAggregates): string
 /** Excel：金额写成数值并套 `0.00`，合计行加粗，首行冻结 */
 export async function toXlsxBuffer(rows: LedgerRowData[], aggregates: RaidAggregates): Promise<Buffer> {
   const workbook = new Workbook()
-  workbook.creator = '剑网三副本账本'
+  workbook.creator = APP_DISPLAY_NAME
   const sheet = workbook.addWorksheet('账本', { views: [{ state: 'frozen', ySplit: 1 }] })
 
   sheet.columns = EXPORT_COLUMNS.map((column) => ({ key: column.key, width: column.width }))
@@ -208,7 +209,7 @@ export function renderHtml(rows: LedgerRowData[], aggregates: RaidAggregates): s
   tr.total td { font-weight: 600; border-top: 1px solid #d7dbe0; border-bottom: none; background: #fafbfc; }
 </style></head>
 <body>
-  <h1>剑网三副本账本</h1>
+  <h1>${APP_DISPLAY_NAME}</h1>
   <p class="meta">共 ${aggregates.count} 场 · 导出于 ${dayjs().format('YYYY-MM-DD HH:mm')}</p>
   <table><thead><tr>${head}</tr></thead><tbody>${bodyHtml}${totalHtml}</tbody></table>
 </body></html>`

@@ -76,6 +76,10 @@ router.beforeEach(async (to) => {
   const appStore = useAppStore()
   if (!appStore.config) await appStore.loadConfig()
 
+  // 悬浮球是独立小窗，不能套用主窗口的首次启动拦截；
+  // 否则未配置游戏目录时会被重定向到向导页，56×56 窗口里只剩一块被裁切的界面。
+  if (to.name === 'float-ball') return true
+
   if (!appStore.configured && to.name !== 'setup' && !appStore.wizardCancelled) {
     return { name: 'setup' }
   }

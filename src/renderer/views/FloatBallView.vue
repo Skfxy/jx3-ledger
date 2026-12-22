@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watchEffect } from 'vue'
+import { APP_DISPLAY_NAME } from '@shared/constants'
 import { useAppStore } from '@renderer/stores/app'
 
 /**
@@ -99,12 +100,12 @@ onMounted(() => {
 })
 
 watchEffect(() => {
-  document.title = `账本悬浮球 · ${roleSummary.value}`
+  document.title = `${APP_DISPLAY_NAME} · 悬浮球 · ${roleSummary.value}`
 })
 
 onBeforeUnmount(() => {
   dragging.value = false
-  document.title = '剑网三副本账本'
+  document.title = APP_DISPLAY_NAME
   const root = document.documentElement
   root.style.background = ''
   document.body.style.background = previousBodyBackground

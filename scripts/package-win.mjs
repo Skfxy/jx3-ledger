@@ -33,8 +33,8 @@ await rcedit(exePath, {
   icon: resolve(root, 'build/icon.ico'),
   'version-string': {
     CompanyName: 'xnyf',
-    FileDescription: '剑网三副本账本',
-    ProductName: '剑网三副本账本',
+    FileDescription: '话游-剑三本地账册',
+    ProductName: '话游-剑三本地账册',
     LegalCopyright: 'Copyright © 2026 xnyf',
     OriginalFilename: 'jx3-ledger.exe'
   },

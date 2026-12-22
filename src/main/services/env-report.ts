@@ -1,7 +1,7 @@
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import type { Dirent, Stats } from 'node:fs'
 import { join } from 'node:path'
-import { GKP_CURRENT_FILE, GKP_SUBDIR, MY_DATA_DIR_NAME } from '@shared/constants'
+import { APP_DISPLAY_NAME, GKP_CURRENT_FILE, GKP_SUBDIR, MY_DATA_DIR_NAME } from '@shared/constants'
 import { collectGkpFiles, characterNameOf, listCharDataDirs, listCharacterDirs } from '@main/services/game-dir'
 import { parseGkpFile } from '@main/services/gkp-parse'
 
@@ -450,7 +450,7 @@ export async function buildEnvReport(input: EnvReportInput): Promise<EnvReport> 
     lines.push(...items)
   }
 
-  push('剑网三账本 · 环境检测报告', '='.repeat(48))
+  push(`${APP_DISPLAY_NAME} · 环境检测报告`, '='.repeat(48))
   push(`生成时间：${fmtTime(now)}`)
   push(`应用版本：${appVersion} / ${process.platform} ${process.arch} / node ${process.versions.node}`)
   push('说明：报告会原样写出角色目录名（可能含账号 ID 与区服），发给别人之前可以先把角色名替换掉。')

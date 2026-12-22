@@ -95,7 +95,6 @@ async function cancel(): Promise<void> {
   <PageShell
     title="游戏目录配置"
     description="先告诉工具剑三装在哪。程序不会自己猜路径——猜错了你只会看到「软件没反应」，不如你自己选一次。"
-    requirement="FR-00"
   >
     <div class="wizard">
       <ol class="steps">

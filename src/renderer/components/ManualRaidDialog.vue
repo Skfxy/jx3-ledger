@@ -4,6 +4,8 @@ import { ElMessage } from 'element-plus'
 import dayjs from 'dayjs'
 import { composeManualStartedAt } from '@shared/manual-raid'
 import GoldText from '@renderer/components/GoldText.vue'
+import XinfaIcon from '@renderer/components/XinfaIcon.vue'
+import XinfaLabel from '@renderer/components/XinfaLabel.vue'
 import { XINFA_OPTIONS } from '@renderer/utils/xinfa-icons'
 
 /**
@@ -164,7 +166,10 @@ async function save(): Promise<void> {  if (!form.characterName.trim()) {
   <el-dialog v-model="visible" width="560px" append-to-body class="manual-dialog">
     <template #header>
       <div class="head">
-        <span class="head-title">人工记一笔</span>
+        <div class="head-texts">
+          <span class="head-eyebrow">补记一场</span>
+          <span class="head-title">人工记一笔</span>
+        </div>
         <span class="head-hint">Tab 逐格填 · 回车保存</span>
       </div>
     </template>
@@ -222,8 +227,13 @@ async function save(): Promise<void> {  if (!form.characterName.trim()) {
       <label class="fld">
         <span class="fld-label">心法</span>
         <el-select v-model="form.school" size="small" clearable placeholder="可不填">
+          <template #prefix>
+            <XinfaIcon v-if="form.school" :name="form.school" />
+          </template>
           <el-option-group v-for="group in schoolGroups" :key="group.school" :label="group.school">
-            <el-option v-for="name in group.names" :key="name" :label="name" :value="name" />
+            <el-option v-for="name in group.names" :key="name" :label="name" :value="name">
+              <XinfaLabel :name="name" />
+            </el-option>
           </el-option-group>
         </el-select>
       </label>
@@ -275,26 +285,61 @@ async function save(): Promise<void> {  if (!form.characterName.trim()) {
 <style scoped>
 .head {
   display: flex;
-  align-items: baseline;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
 }
 
+.head-texts {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.head-eyebrow {
+  color: var(--app-primary, #5b6cff);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+}
+
 .head-title {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--el-text-color-primary);
+  font-size: 21px;
+  font-weight: 800;
+  letter-spacing: -0.3px;
+  line-height: 1.3;
+  color: var(--app-text, #1d2433);
 }
 
 .head-hint {
+  margin-top: 6px;
   font-size: 11px;
-  color: var(--el-text-color-secondary);
+  color: var(--app-muted, #98a1b5);
+  white-space: nowrap;
 }
 
 .grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 12px;
+  gap: 12px 14px;
+}
+
+.grid :deep(.el-select__wrapper),
+.grid :deep(.el-input__wrapper),
+.grid :deep(.el-textarea__inner) {
+  min-height: 36px;
+  border-radius: 10px;
+  background: #f7f8fc;
+  box-shadow: 0 0 0 1px #e5e9f4 inset;
+  font-size: 12.5px;
+}
+
+.grid :deep(.el-select__wrapper.is-focused),
+.grid :deep(.el-input__wrapper.is-focus) {
+  background: #fff;
+  box-shadow:
+    0 0 0 1px #8f9fff inset,
+    0 0 0 3px rgba(91, 108, 255, 0.12);
 }
 
 .fld {
@@ -310,7 +355,8 @@ async function save(): Promise<void> {  if (!form.characterName.trim()) {
 
 .fld-label {
   font-size: 12px;
-  color: var(--el-text-color-secondary);
+  font-weight: 500;
+  color: var(--app-text-2, #626c80);
 }
 
 .pair {
@@ -334,6 +380,7 @@ async function save(): Promise<void> {  if (!form.characterName.trim()) {
 
 .money :deep(.el-input__inner) {
   font-size: 17px;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   text-align: left;
   height: 32px;
@@ -344,20 +391,22 @@ async function save(): Promise<void> {  if (!form.characterName.trim()) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  border-top: 1px dashed var(--el-border-color);
-  padding-top: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #f4f6fd;
   font-size: 12px;
-  color: var(--el-text-color-secondary);
+  color: var(--app-text-2, #626c80);
 }
 
 .sum b {
   font-size: 16px;
+  font-weight: 800;
   font-variant-numeric: tabular-nums;
-  color: #3ba272;
+  color: var(--app-success, #12a067);
 }
 
 .sum b.neg {
-  color: #e2503f;
+  color: var(--app-danger, #e34f6b);
 }
 
 .err {

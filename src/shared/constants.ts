@@ -6,6 +6,9 @@
 /** 应用标识，用于 %APPDATA% 目录名、单实例锁 */
 export const APP_ID = 'jx3-ledger'
 
+/** 面向用户的程序名（窗口标题、托盘、导出表头等处统一引用；内部目录仍用 APP_ID） */
+export const APP_DISPLAY_NAME = '话游-剑三本地账册'
+
 /** 记账人数门槛默认值；可在设置页修改 */
 export const DEFAULT_MIN_RAID_SIZE = 10
 
@@ -30,4 +33,4 @@ export const GKP_ARCHIVE_SUFFIX = '.gkp.jx3dat'
 export const WINDOW_DEFAULT = { width: 1280, height: 820, minWidth: 1080, minHeight: 700 } as const
 
 /** 左侧导航宽度 */
-export const SIDEBAR_WIDTH = 208
+export const SIDEBAR_WIDTH = 140

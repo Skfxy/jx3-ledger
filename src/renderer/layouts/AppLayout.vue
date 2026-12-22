@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAppStore } from '@renderer/stores/app'
 import { SIDEBAR_WIDTH } from '@shared/constants'
+import appIcon from '@renderer/assets/app-icon.png'
 
 const route = useRoute()
 const router = useRouter()
@@ -62,8 +63,11 @@ function goSetup(): void {
   <el-container class="layout">
     <el-aside :width="appStore.sidebarCollapsed ? '64px' : `${SIDEBAR_WIDTH}px`" class="aside">
       <div class="brand">
-        <span class="brand-mark">账</span>
-        <span v-show="!appStore.sidebarCollapsed" class="brand-text">副本账本</span>
+        <img class="brand-mark" :src="appIcon" alt="" draggable="false" />
+        <div v-show="!appStore.sidebarCollapsed" class="brand-texts">
+          <span class="brand-text">话游</span>
+          <span class="brand-sub">剑三本地账册</span>
+        </div>
       </div>
 
       <el-menu
@@ -92,15 +96,17 @@ function goSetup(): void {
             <span v-if="appStore.currentRole?.school" class="role-school">
               {{ appStore.currentRole.school }}{{ appStore.currentRole.inDungeon ? ' · 副本中' : '' }}
             </span>
+            <span v-else class="role-school">当前没有检测到登录角色</span>
           </div>
         </div>
-        <el-tag v-if="!appStore.sidebarCollapsed" size="small" type="info" effect="plain">
-          {{ collectorLabel }}
-        </el-tag>
+        <div v-show="!appStore.sidebarCollapsed" class="status-line">
+          <span><i class="status-dot" :class="{ online: !!appStore.currentRole }" />{{ collectorLabel }}</span>
+          <span class="version">v{{ appStore.appInfo?.version ?? '0.1.0' }}</span>
+        </div>
       </div>
     </el-aside>
 
-    <el-container>
+    <el-container class="body">
       <el-header class="header">
         <div class="header-left">
           <el-button text :icon="appStore.sidebarCollapsed ? 'Expand' : 'Fold'" @click="appStore.toggleSidebar" />
@@ -114,7 +120,6 @@ function goSetup(): void {
               {{ appStore.currentRole.school }}
             </span>
           </div>
-          <span class="version">v{{ appStore.appInfo?.version ?? '0.1.0' }}</span>
         </div>
       </el-header>
 
@@ -144,13 +149,24 @@ function goSetup(): void {
 <style scoped>
 .layout {
   height: 100%;
+  background:
+    radial-gradient(1100px 440px at 8% -12%, rgba(124, 140, 255, 0.15), transparent 62%),
+    radial-gradient(820px 360px at 96% -4%, rgba(60, 170, 255, 0.13), transparent 62%),
+    var(--app-bg);
 }
 
+.body {
+  min-width: 0;
+  background: transparent;
+}
+
+/* ===== 侧栏：浅蓝紫渐变 + 胶囊导航 ===== */
 .aside {
   display: flex;
   flex-direction: column;
-  border-right: 1px solid var(--el-border-color-light);
-  background: var(--el-bg-color);
+  border-right: 1px solid rgba(255, 255, 255, 0.9);
+  background: linear-gradient(180deg, #edf2ff 0%, #f5f3ff 48%, #eef5ff 100%);
+  box-shadow: 8px 0 24px rgba(92, 108, 180, 0.05);
   /* 折叠是每天十几次的动作，够快就行，别做成"表演" */
   transition: width 120ms var(--ease-out);
   overflow: hidden;
@@ -160,113 +176,191 @@ function goSetup(): void {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 56px;
-  padding: 0 18px;
-  border-bottom: 1px solid var(--el-border-color-lighter);
+  height: 64px;
+  padding: 0 12px;
   flex-shrink: 0;
 }
 
 .brand-mark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 6px;
-  background: var(--el-color-primary);
-  color: #fff;
-  font-size: 14px;
-  font-weight: 600;
+  display: block;
+  width: 34px;
+  height: 34px;
   flex-shrink: 0;
+  object-fit: contain;
+  /* 图标自带透明圆角，投影跟随图形轮廓 */
+  filter: drop-shadow(0 5px 10px rgba(60, 76, 140, 0.28));
+}
+
+.brand-texts {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.25;
 }
 
 .brand-text {
-  font-size: 15px;
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 800;
+  white-space: nowrap;
+  color: var(--app-text);
+}
+
+.brand-sub {
+  margin-top: 2px;
+  font-size: 10px;
+  color: #8790a6;
   white-space: nowrap;
 }
 
 .menu {
   border-right: none;
+  background: transparent;
+  padding: 4px 8px;
   flex: 1;
   overflow-y: auto;
+  overflow-x: hidden;
 }
 
-/* 展开态才做圆角胶囊，折叠态保持 EP 原始布局，免得 64px 宽度里挤成一团 */
 .menu:not(.is-collapsed) :deep(.el-menu-item) {
   position: relative;
-  height: 40px;
-  margin: 2px 8px;
-  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  height: 42px;
+  line-height: 42px;
+  margin: 0 0 8px;
+  padding: 0 8px !important;
+  border: 1px solid rgba(224, 230, 246, 0.9);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.72);
+  color: #5d6679;
+  font-size: 13.5px;
+  font-weight: 600;
   transition:
-    background-color var(--dur-fast) ease,
-    color var(--dur-fast) ease;
+    transform 0.16s ease,
+    box-shadow 0.16s ease,
+    background-color 0.16s ease,
+    color 0.16s ease;
 }
 
 .menu:not(.is-collapsed) :deep(.el-menu-item:hover) {
-  background: var(--el-fill-color-light);
+  background: #fff;
+  color: var(--app-text);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 14px rgba(84, 102, 170, 0.08);
 }
 
 .menu:not(.is-collapsed) :deep(.el-menu-item.is-active) {
-  background: var(--el-color-primary-light-9);
-  font-weight: 600;
+  background: var(--app-grad);
+  color: #fff;
+  border-color: transparent;
+  font-weight: 700;
+  box-shadow: 0 8px 18px rgba(80, 105, 255, 0.3);
 }
 
-/* 当前页指示条：从中间长出来，比整块高亮更安静 */
-.menu:not(.is-collapsed) :deep(.el-menu-item.is-active)::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 50%;
-  width: 3px;
-  height: 16px;
-  margin-top: -8px;
-  border-radius: 0 2px 2px 0;
-  background: var(--el-color-primary);
-  transform: scaleY(1);
-  transition: transform var(--dur-base) var(--ease-out);
+.menu :deep(.el-menu-item .el-icon) {
+  width: 28px;
+  height: 28px;
+  margin-right: 8px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #e9efff;
+  color: #5165e8;
+  font-size: 15px;
+  flex: none;
+  transition:
+    background-color 0.16s ease,
+    color 0.16s ease;
+}
+
+.menu :deep(.el-menu-item.is-active .el-icon) {
+  background: rgba(255, 255, 255, 0.2);
+  color: #fff;
+}
+
+/* 折叠态：保持 64px 宽度下居中、可点，不套展开态的胶囊白底 */
+.menu.is-collapsed {
+  padding: 4px 0;
+}
+
+.menu.is-collapsed :deep(.el-menu-item) {
+  height: 44px;
+  line-height: 44px;
+  margin: 0 8px 8px;
+  padding: 0 !important;
+  border-radius: 12px;
+  justify-content: center;
+}
+
+.menu.is-collapsed :deep(.el-menu-item .el-icon) {
+  margin-right: 0;
+  background: transparent;
+}
+
+.menu.is-collapsed :deep(.el-menu-item.is-active) {
+  background: var(--app-grad);
+  color: #fff;
+  box-shadow: 0 6px 14px rgba(80, 105, 255, 0.28);
+}
+
+.menu.is-collapsed :deep(.el-menu-item.is-active .el-icon) {
+  background: transparent;
+  color: #fff;
 }
 
 .aside-footer {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px 18px;
-  border-top: 1px solid var(--el-border-color-lighter);
+  gap: 9px;
+  min-width: 0;
+  padding: 12px 10px 14px;
+  border-top: 1px solid rgba(227, 233, 246, 0.8);
   flex-shrink: 0;
 }
 
 .role-line {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   min-width: 0;
+  padding: 10px 8px;
+  border-radius: 16px;
+  border: 1px solid #e3e8f5;
+  background: rgba(255, 255, 255, 0.84);
+  box-shadow: 0 6px 16px rgba(85, 100, 160, 0.06);
 }
 
 .role-line.is-collapsed {
   justify-content: center;
+  padding: 10px 0;
+  background: rgba(255, 255, 255, 0.6);
+  border-color: transparent;
+  box-shadow: none;
 }
 
 .role-texts {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
   min-width: 0;
 }
 
 .role-name {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--el-text-color-primary);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--app-text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .role-school {
-  font-size: 11px;
-  color: var(--el-text-color-secondary);
+  font-size: 10.5px;
+  color: #8a93a7;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .role-dot {
@@ -278,14 +372,78 @@ function goSetup(): void {
 }
 
 .role-dot.online {
-  background: var(--el-color-success);
-  box-shadow: 0 0 0 2px var(--el-color-success-light-8);
+  background: #18b26b;
+  box-shadow: 0 0 0 3px rgba(24, 178, 107, 0.14);
+}
+
+.status-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-width: 0;
+  padding: 0 2px;
+  font-size: 10.5px;
+  color: #79839a;
+}
+
+.status-line > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.status-line .version {
+  flex: none;
+}
+
+.status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #aab3c5;
+  display: inline-block;
+}
+
+.status-dot.online {
+  background: #18b26b;
+  box-shadow: 0 0 0 2px rgba(24, 178, 107, 0.14);
+}
+
+/* ===== 顶栏：融入页面底色，只保留轻量的信息和操作 ===== */
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 52px;
+  padding: 0 20px 0 12px;
+  border-bottom: none;
+  background: transparent;
+  flex-shrink: 0;
+}
+
+.header-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.page-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--app-text);
 }
 
 .header-right {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
 }
 
 .role-chip {
@@ -293,19 +451,21 @@ function goSetup(): void {
   align-items: center;
   gap: 6px;
   max-width: 320px;
-  height: 26px;
-  padding: 0 10px;
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: 13px;
-  background: var(--el-fill-color-lighter);
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid #e3e8f5;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.86);
   font-size: 12px;
-  color: var(--el-text-color-secondary);
+  font-weight: 500;
+  color: #5f6980;
 }
 
 .role-chip.online {
-  border-color: var(--el-color-success-light-5);
-  background: var(--el-color-success-light-9);
-  color: var(--el-text-color-primary);
+  border-color: #e3e8f5;
+  background: rgba(255, 255, 255, 0.86);
+  color: var(--app-text);
+  font-weight: 600;
 }
 
 .role-chip-name {
@@ -316,41 +476,21 @@ function goSetup(): void {
 
 .role-chip-school {
   padding-left: 6px;
-  border-left: 1px solid var(--el-border-color-lighter);
-  color: var(--el-text-color-secondary);
+  border-left: 1px solid #e8ebf5;
+  color: var(--app-text-2);
+  font-weight: 500;
   white-space: nowrap;
 }
 
-.header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: 56px;
-  padding: 0 16px;
-  border-bottom: 1px solid var(--el-border-color-light);
-  background: var(--el-bg-color);
-}
-
-.header-left {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.page-title {
-  font-size: 15px;
-  font-weight: 600;
-}
-
 .version {
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
+  font-size: 11.5px;
+  color: var(--app-muted);
 }
 
 .main {
-  padding: 16px;
+  padding: 4px 24px 24px;
   overflow-y: auto;
-  background: var(--el-bg-color-page);
+  background: transparent;
   /*
    * 列向 flex：子页面（PageShell）能拿到确定高度，表格才有东西可"收缩"。
    * 不加这条时 .page 的 height:100% 失效，页面按内容自然撑开，
@@ -368,7 +508,7 @@ function goSetup(): void {
   margin-bottom: 12px;
   padding: 8px 12px;
   border: 1px solid var(--el-color-warning-light-5);
-  border-radius: 6px;
+  border-radius: 12px;
   background: var(--el-color-warning-light-9);
   /* 横幅是"突然出现"的，给它一个短促的下落，避免生硬地顶开内容 */
   opacity: 1;

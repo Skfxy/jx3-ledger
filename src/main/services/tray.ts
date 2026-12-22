@@ -1,5 +1,6 @@
 import { app, Menu, nativeImage, Tray } from 'electron'
 import { join } from 'node:path'
+import { APP_DISPLAY_NAME } from '@shared/constants'
 import { IPC } from '@shared/ipc-channels'
 import { getDatabaseHandle } from '@main/database/runtime'
 import { formatTodayLabel } from '@main/services/ledger-format'
@@ -95,7 +96,7 @@ export function createTray(options: TrayOptions): boolean {
     if (icon.isEmpty()) throw new Error(`托盘图标读不到：${iconPath}`)
 
     tray = new Tray(icon)
-    tray.setToolTip('剑网三副本账本')
+    tray.setToolTip(APP_DISPLAY_NAME)
     // 不用 setContextMenu：那样菜单只在创建时算一次，今日数字会一直停在启动那一刻
     tray.on('right-click', () => {
       tray?.popUpContextMenu(buildMenu())
@@ -124,13 +125,13 @@ export function notifyGameStarted(): void {
   try {
     if (process.platform === 'win32') {
       tray.displayBalloon({
-        title: '剑网三副本账本',
+        title: APP_DISPLAY_NAME,
         content: '已检测到剑网三，这场打完会自动记账',
         iconType: 'info'
       })
       return
     }
-    tray.setToolTip('剑网三副本账本 · 已检测到游戏')
+    tray.setToolTip(`${APP_DISPLAY_NAME} · 已检测到游戏`)
   } catch (error) {
     // 气泡提示失败不影响主流程，最多是少一句通知
     console.warn('[tray] 气泡提示失败:', error)
@@ -144,13 +145,13 @@ export function notifyRoleDetected(role: { name: string; server: string; school:
   try {
     if (process.platform === 'win32') {
       tray.displayBalloon({
-        title: '剑网三副本账本 · 当前角色',
+        title: `${APP_DISPLAY_NAME} · 当前角色`,
         content: text,
         iconType: 'info'
       })
       return
     }
-    tray.setToolTip(`剑网三副本账本 · 当前角色：${text}`)
+    tray.setToolTip(`${APP_DISPLAY_NAME} · 当前角色：${text}`)
   } catch (error) {
     console.warn('[tray] 角色提示失败:', error)
   }
@@ -159,7 +160,7 @@ export function notifyRoleDetected(role: { name: string; server: string; school:
 /** 菜单里的数字或角色变了就刷新一次；没有托盘时什么也不做 */
 export function refreshTraySummary(): void {
   if (!tray) return
-  tray.setToolTip(`剑网三副本账本 · ${currentRoleLabel()} · ${summaryLabel()}`)
+  tray.setToolTip(`${APP_DISPLAY_NAME} · ${currentRoleLabel()} · ${summaryLabel()}`)
 }
 
 export function destroyTray(): void {

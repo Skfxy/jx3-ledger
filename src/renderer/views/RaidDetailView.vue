@@ -77,7 +77,6 @@ onUnmounted(() => {
   <PageShell
     title="场次详情"
     description="这一场的收入、支出、净额，以及每一笔数字对应的聊天记录原文。"
-    requirement="FR-03-1 / FR-03-3"
   >
     <div class="detail">
       <div class="detail-bar">

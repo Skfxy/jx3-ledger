@@ -1,7 +1,7 @@
 import { app, BrowserWindow, shell } from 'electron'
 import { join } from 'node:path'
 import type { AppInfo } from '@shared/types'
-import { WINDOW_DEFAULT } from '@shared/constants'
+import { APP_DISPLAY_NAME, WINDOW_DEFAULT } from '@shared/constants'
 import { getDatabaseStatus } from '@main/database/runtime'
 import { shouldHideOnClose } from '@main/services/close-behavior'
 
@@ -53,7 +53,9 @@ export function createMainWindow(options: CreateWindowOptions = {}): BrowserWind
     show: false,
     autoHideMenuBar: true,
     backgroundColor: '#f5f6f8',
-    title: '剑网三副本账本',
+    // 打包后窗口/任务栏图标来自 exe 资源；dev 下补上设计图标，避免一直显示 Electron 默认图标
+    ...(app.isPackaged ? {} : { icon: join(__dirname, '../../build/icon.ico') }),
+    title: APP_DISPLAY_NAME,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,

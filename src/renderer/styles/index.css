@@ -10,9 +10,66 @@
   --dur-fast: 160ms;
   --dur-base: 200ms;
 
-  /* 比默认 4px 略圆，桌面控件看起来不那么"刀切" */
-  --el-border-radius-base: 6px;
-  --el-border-radius-small: 5px;
+  /* 轻量换肤主题：蓝紫渐变 + 淡紫灰底 + 柔和白卡 */
+  --app-bg: #f2f4fb;
+  --app-card: #ffffff;
+  --app-line: #e8ebf5;
+  --app-line-soft: #f0f2f9;
+  --app-text: #1d2433;
+  --app-text-2: #626c80;
+  --app-muted: #98a1b5;
+  --app-primary: #5b6cff;
+  --app-primary-2: #3b82f6;
+  --app-cyan: #29b9f2;
+  --app-grad: linear-gradient(135deg, #5b6cff 0%, #3b82f6 58%, #29b9f2 100%);
+  --app-success: #12a067;
+  --app-danger: #e34f6b;
+  --app-warning: #d98a0b;
+  --app-shadow-card: 0 10px 30px rgba(84, 102, 170, 0.07);
+
+  /* Element Plus 主题变量覆盖 */
+  --el-color-primary: #5b6cff;
+  --el-color-primary-light-3: #8e9bff;
+  --el-color-primary-light-5: #b4bcff;
+  --el-color-primary-light-7: #d9ddff;
+  --el-color-primary-light-8: #e7eaff;
+  --el-color-primary-light-9: #f1f3ff;
+  --el-color-primary-dark-2: #4654e0;
+  --el-color-success: #12a067;
+  --el-color-success-light-3: #59bd92;
+  --el-color-success-light-5: #89d0b3;
+  --el-color-success-light-7: #b8e3d1;
+  --el-color-success-light-8: #d0ecdf;
+  --el-color-success-light-9: #e8f8f0;
+  --el-color-success-dark-2: #0e8052;
+  --el-color-danger: #e34f6b;
+  --el-color-danger-light-3: #ec8498;
+  --el-color-danger-light-5: #f1a7b5;
+  --el-color-danger-light-7: #f7cad2;
+  --el-color-danger-light-8: #f9dce1;
+  --el-color-danger-light-9: #fceef0;
+  --el-color-danger-dark-2: #b63f56;
+  --el-color-warning: #d98a0b;
+  --el-color-warning-light-3: #e4a844;
+  --el-color-warning-light-5: #ecbf72;
+  --el-color-warning-light-7: #f3d7a1;
+  --el-color-warning-light-8: #f7e3bd;
+  --el-color-warning-light-9: #fbf3e2;
+  --el-color-warning-dark-2: #ae6e09;
+  --el-bg-color: #ffffff;
+  --el-bg-color-page: #f2f4fb;
+  --el-text-color-primary: #1d2433;
+  --el-text-color-regular: #3f485c;
+  --el-text-color-secondary: #6f788c;
+  --el-text-color-placeholder: #9aa3b5;
+  --el-border-color: #dce2f0;
+  --el-border-color-light: #e8ebf5;
+  --el-border-color-lighter: #eff1f8;
+  --el-fill-color-light: #f5f7fd;
+  --el-fill-color-lighter: #f8f9fe;
+  /* 比默认 4px 圆润一些，桌面控件看起来不那么"刀切" */
+  --el-border-radius-base: 10px;
+  --el-border-radius-small: 8px;
 }
 
 html,
@@ -72,6 +129,112 @@ textarea {
 .el-table,
 .tabular {
   font-variant-numeric: tabular-nums;
+}
+
+/* ===== Element Plus 轻量换肤：控件基础形态 ===== */
+.el-button {
+  border-radius: 10px;
+  font-weight: 600;
+}
+
+/* 主按钮：蓝紫→天蓝渐变 + 同色浅光晕；link/text 按钮不套渐变 */
+.el-button--primary:not(.is-link):not(.is-text) {
+  background: var(--app-grad);
+  border-color: transparent;
+  box-shadow: 0 7px 16px rgba(80, 105, 255, 0.3);
+}
+
+.el-button--primary:not(.is-link):not(.is-text):hover,
+.el-button--primary:not(.is-link):not(.is-text):focus-visible {
+  background: var(--app-grad);
+  border-color: transparent;
+  filter: brightness(1.04);
+  box-shadow: 0 9px 20px rgba(80, 105, 255, 0.36);
+}
+
+.el-button--primary:not(.is-link):not(.is-text).is-disabled,
+.el-button--primary:not(.is-link):not(.is-text).is-disabled:hover {
+  background: var(--app-grad);
+  border-color: transparent;
+  filter: none;
+  opacity: 0.5;
+  box-shadow: none;
+}
+
+.el-button--small {
+  height: 30px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+
+/* 输入类控件：淡紫灰填充 + 柔和描边，聚焦时白底 + 蓝色光晕 */
+.el-input__wrapper,
+.el-select__wrapper,
+.el-textarea__inner {
+  background-color: #f7f8fc;
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px #e5e9f4 inset;
+  transition:
+    background-color var(--dur-fast) ease,
+    box-shadow var(--dur-fast) ease;
+}
+
+.el-input__wrapper:hover,
+.el-select__wrapper:hover,
+.el-textarea__inner:hover {
+  box-shadow: 0 0 0 1px #cfd7ee inset;
+}
+
+.el-input__wrapper.is-focus,
+.el-select__wrapper.is-focused,
+.el-textarea__inner:focus {
+  background-color: #fff;
+  box-shadow:
+    0 0 0 1px #8f9fff inset,
+    0 0 0 3px rgba(91, 108, 255, 0.13);
+}
+
+/* 弹窗：20px 圆角 + 背景模糊遮罩 */
+.el-overlay {
+  background-color: rgba(108, 116, 150, 0.36);
+  -webkit-backdrop-filter: blur(9px);
+  backdrop-filter: blur(9px);
+}
+
+.el-dialog {
+  border-radius: 20px;
+  padding: 20px 24px 18px;
+  box-shadow: 0 28px 70px rgba(45, 56, 110, 0.24);
+}
+
+.el-dialog__header {
+  padding-bottom: 12px;
+}
+
+.el-dialog__headerbtn {
+  top: 10px;
+  right: 10px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: #f1f3f9;
+  transition: background-color var(--dur-fast) ease;
+}
+
+.el-dialog__headerbtn:hover {
+  background: #e7ebf7;
+}
+
+.el-dialog__headerbtn .el-dialog__close {
+  color: #7c869b;
+}
+
+.el-dialog__footer {
+  padding-top: 12px;
+}
+
+.el-tag {
+  border-radius: 999px;
 }
 
 /* 滚动条：细、圆、悬停加深；整块 10px 里 3px 透明边距让它看起来是 4px */

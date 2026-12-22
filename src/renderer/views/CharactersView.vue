@@ -5,6 +5,8 @@ import { ElMessage } from 'element-plus'
 import type { CharacterRow, PendingCharacter } from '@shared/types'
 import PageShell from '@renderer/components/PageShell.vue'
 import SchoolPickerDialog from '@renderer/components/SchoolPickerDialog.vue'
+import XinfaIcon from '@renderer/components/XinfaIcon.vue'
+import XinfaLabel from '@renderer/components/XinfaLabel.vue'
 import { XINFA_OPTIONS } from '@renderer/utils/xinfa-icons'
 import { uiSession } from '@renderer/utils/ui-session'
 
@@ -135,7 +137,6 @@ onUnmounted(() => {
   <PageShell
     title="角色"
     description="每个角色打了多少场、赚了多少。点一行可直接跳到账本，并按这个角色筛好。"
-    requirement="FR-02"
   >
     <div class="stat-row">
       <div class="stat-card">
@@ -178,8 +179,13 @@ onUnmounted(() => {
             @click.stop
             @change="(value: string) => changeSchool(row, value)"
           >
+            <template #prefix>
+              <XinfaIcon v-if="row.school" :name="row.school" />
+            </template>
             <el-option-group v-for="group in schoolGroups" :key="group.school" :label="group.school">
-              <el-option v-for="name in group.names" :key="name" :label="name" :value="name" />
+              <el-option v-for="name in group.names" :key="name" :label="name" :value="name">
+                <XinfaLabel :name="name" />
+              </el-option>
             </el-option-group>
           </el-select>
         </template>

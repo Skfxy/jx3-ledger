@@ -329,7 +329,6 @@ onMounted(() => {
   <PageShell
     title="设置"
     description="游戏目录管理、人数阈值、系统收支开关、开机自启、数据目录与备份。当前已接入游戏目录配置（E01-S1）。"
-    requirement="FR-00 / FR-08"
   >
     <section class="block">
       <div class="block-head">
