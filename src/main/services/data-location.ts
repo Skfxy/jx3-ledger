@@ -1,6 +1,5 @@
 import {
   copyFileSync,
-  cpSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -56,6 +55,31 @@ export interface MigrationReport {
   from: string
   to: string
   oldRemoved?: boolean
+  /** 非核心目录（logs/reports/tmp/sources）复制失败时保留旧目录并在此列出 */
+  skippedDirs?: string[]
+}
+
+const RETRYABLE_FS_CODES = new Set(['EPERM', 'EACCES', 'EBUSY', 'ENOTEMPTY', 'EMFILE', 'ENFILE'])
+const RETRY_DELAYS_MS = [60, 160, 320]
+
+/** 主进程同步迁移里的短暂退避：杀软扫描/索引器短暂占用目录时 EPERM 重试即可通过 */
+function sleepSync(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+}
+
+function withFsRetry<T>(operation: () => T): T {
+  let lastError: unknown
+  for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
+    try {
+      return operation()
+    } catch (error) {
+      lastError = error
+      const code = (error as NodeJS.ErrnoException | null)?.code ?? ''
+      if (attempt === RETRY_DELAYS_MS.length || !RETRYABLE_FS_CODES.has(code)) break
+      sleepSync(RETRY_DELAYS_MS[attempt])
+    }
+  }
+  throw lastError
 }
 
 /** 检查目录是否可写：创建目录并写入/删除探针文件 */
@@ -123,21 +147,66 @@ function directorySize(dir: string): number {
   return total
 }
 
-/** 只拷贝核心数据，跳过 Chromium Cache/Code Cache 等可重建缓存 */
-function copyCoreData(sourceDir: string, targetDir: string): void {
+/**
+ * 逐项递归目录拷贝。
+ *
+ * 不用 Node 的 `cpSync`：Windows 上它在杀软/索引器扫到新建目录时可能直接抛
+ * `EPERM 函数不正确`，且一失败就放弃整个迁移。这里改为自己建目录、逐文件复制并重试。
+ */
+function copyDirectoryRecursive(sourceDir: string, targetDir: string): void {
+  withFsRetry(() => mkdirSync(targetDir, { recursive: true }))
+  const entries = withFsRetry(() => readdirSync(sourceDir, { withFileTypes: true }))
+  for (const entry of entries) {
+    // 不跟随符号链接/目录联接，避免循环与意外复制到安装目录之外
+    if (entry.isSymbolicLink()) continue
+    const src = join(sourceDir, entry.name)
+    const dest = join(targetDir, entry.name)
+    if (entry.isDirectory()) {
+      copyDirectoryRecursive(src, dest)
+    } else if (entry.isFile()) {
+      withFsRetry(() => {
+        mkdirSync(dirname(dest), { recursive: true })
+        copyFileSync(src, dest)
+      })
+    }
+  }
+}
+
+interface CoreCopyResult {
+  /** 复制失败的非核心目录名（其 staging 残余已被清理） */
+  failedDirs: string[]
+}
+
+/**
+ * 只拷贝核心数据，跳过 Chromium Cache/Code Cache 等可重建缓存。
+ * 顶层的配置/账本/JSON 是核心，必须成功；四个数据目录失败不在这里抛，
+ * 由调用方带着「保留旧目录」的警告继续完成迁移。
+ */
+function copyCoreData(sourceDir: string, targetDir: string): CoreCopyResult {
   mkdirSync(targetDir, { recursive: true })
+  const failedDirs: string[] = []
   for (const entry of readdirSync(sourceDir, { withFileTypes: true })) {
     const src = join(sourceDir, entry.name)
     const dest = join(targetDir, entry.name)
     if (entry.isFile()) {
       // 配置、账本库（含 WAL/SHM）以及其它顶层 JSON（悬浮球/窗口状态等）
       if (entry.name === 'config.json' || entry.name === DB_FILE || entry.name.startsWith(`${DB_FILE}-`) || entry.name.endsWith('.json')) {
-        copyFileSync(src, dest)
+        withFsRetry(() => copyFileSync(src, dest))
       }
     } else if (entry.isDirectory() && (CORE_DIRS as readonly string[]).includes(entry.name)) {
-      cpSync(src, dest, { recursive: true, force: true })
+      try {
+        copyDirectoryRecursive(src, dest)
+      } catch {
+        failedDirs.push(entry.name)
+        try {
+          rmSync(dest, { recursive: true, force: true })
+        } catch {
+          // ignore
+        }
+      }
     }
   }
+  return { failedDirs }
 }
 
 function tableCount(db: Database.Database, table: string): number | null {
@@ -231,7 +300,7 @@ export function migrateLegacyData(sourceDir: string, targetDir: string): Migrati
   const stagingDir = `${targetDir}-migrating`
   try {
     rmSync(stagingDir, { recursive: true, force: true })
-    copyCoreData(sourceDir, stagingDir)
+    const { failedDirs } = copyCoreData(sourceDir, stagingDir)
     if (!verifyCopiedDatabase(sourceDir, stagingDir)) {
       throw new Error('迁移后数据库完整性校验失败')
     }
@@ -240,7 +309,7 @@ export function migrateLegacyData(sourceDir: string, targetDir: string): Migrati
     // 把 staging 里的核心项搬进目标
     for (const entry of readdirSync(stagingDir)) {
       rmSync(join(targetDir, entry), { recursive: true, force: true })
-      renameSync(join(stagingDir, entry), join(targetDir, entry))
+      withFsRetry(() => renameSync(join(stagingDir, entry), join(targetDir, entry)))
     }
     writeFileSync(
       join(targetDir, MIGRATION_MARKER),
@@ -251,19 +320,25 @@ export function migrateLegacyData(sourceDir: string, targetDir: string): Migrati
 
     let oldRemoved = false
     let removeWarning = ''
-    try {
-      rmSync(sourceDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 120 })
-      oldRemoved = !existsSync(sourceDir)
-      if (!oldRemoved) removeWarning = '（旧数据目录仍被占用，可稍后手动删除）'
-    } catch {
-      removeWarning = '（旧数据目录删除失败，可稍后手动删除）'
+    if (failedDirs.length > 0) {
+      // 非核心目录没拷全时绝不删旧目录，避免丢日志/报告/留档
+      removeWarning = `（${failedDirs.join('、')} 未能复制，已保留旧目录，可稍后手动清理）`
+    } else {
+      try {
+        rmSync(sourceDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 120 })
+        oldRemoved = !existsSync(sourceDir)
+        if (!oldRemoved) removeWarning = '（旧数据目录仍被占用，可稍后手动删除）'
+      } catch {
+        removeWarning = '（旧数据目录删除失败，可稍后手动删除）'
+      }
     }
     return {
       status: 'migrated',
       message: `已迁移到安装目录${removeWarning}`,
       from: sourceDir,
       to: targetDir,
-      oldRemoved
+      oldRemoved,
+      skippedDirs: failedDirs.length > 0 ? failedDirs : undefined
     }
   } catch (error) {
     // 回滚：清掉 staging 与本次可能搬入目标的核心项，绝不动源目录

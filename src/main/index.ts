@@ -110,6 +110,9 @@ app.whenReady().then(async () => {
       const report = migrateLegacyData(legacyDir, targetDir)
       if (report.status === 'migrated') {
         finalRoot = targetDir
+        if (report.skippedDirs && report.skippedDirs.length > 0) {
+          logError('data-location', new Error(report.message))
+        }
       } else {
         finalRoot = legacyDir
         locationWarning = `迁移到安装目录失败（${report.message}），本次继续使用旧数据目录`
