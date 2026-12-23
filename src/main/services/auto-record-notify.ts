@@ -3,6 +3,7 @@ import { APP_DISPLAY_NAME } from '@shared/constants'
 import { IPC } from '@shared/ipc-channels'
 import { formatAutoRecordedMessage } from '@shared/auto-record'
 import type { AutoRecordedPayload } from '@shared/types'
+import { showAutoRecordedToast } from '@main/services/notify-toast'
 import { showTrayBalloon } from '@main/services/tray'
 import { getMainWindow, showMainWindow } from '@main/window'
 
@@ -10,9 +11,9 @@ import { getMainWindow, showMainWindow } from '@main/window'
  * 自动记账成功提示。
  *
  * - 提示音：始终通知主窗口渲染层播放合成提示音，避免依赖 Windows 通知声音设置；
- * - 主窗口可见且聚焦：推给渲染层用应用内 `ElMessage.success`，不重复弹系统通知；
- * - 主窗口隐藏/失焦/最小化：发静音 Windows 系统通知（避免与自带提示音重叠），点击打开场次；
- * - 系统通知不可用：退回托盘气泡。
+ * - 主窗口可见且聚焦：推给渲染层用应用内 `ElMessage.success`；
+ * - 主窗口隐藏/失焦/最小化：弹不抢焦点的置顶文字提示条（游戏全屏也可见），
+ *   提示条创建失败才退回静音系统通知 / 托盘气泡。
  */
 function sendToMainWindow(channel: string, payload?: unknown): boolean {
   const win = getMainWindow()
@@ -51,6 +52,9 @@ export function handleAutoRecorded(payload: AutoRecordedPayload): void {
     sendToMainWindow(IPC.LEDGER_AUTO_RECORDED, payload)
     return
   }
+
+  // 后台/失焦时优先用应用自己的置顶提示条，不依赖系统通知设置，也不会被全屏游戏挡住
+  if (showAutoRecordedToast(payload)) return
 
   const body = formatAutoRecordedMessage(payload)
   if (Notification.isSupported()) {
