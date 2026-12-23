@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { formatAutoRecordedMessage } from '@shared/auto-record'
 import { useAppStore } from '@renderer/stores/app'
+import { playAutoRecordedSound } from '@renderer/utils/notify-sound'
 import AppLayout from '@renderer/layouts/AppLayout.vue'
 
 const appStore = useAppStore()
@@ -15,6 +16,7 @@ const isFloatBall = computed(() => router.currentRoute.value.name === 'float-bal
 let unsubscribeNav: (() => void) | null = null
 let unsubscribePresence: (() => void) | null = null
 let unsubscribeAutoRecorded: (() => void) | null = null
+let unsubscribeNotifySound: (() => void) | null = null
 
 onMounted(() => {
   // 启动即拉一次运行环境信息，供关于页与诊断使用
@@ -32,6 +34,9 @@ onMounted(() => {
 
   // 自动记账成功提示：仅主窗口显示（悬浮球小窗不弹大 toast）
   if (!isFloatBall.value) {
+    unsubscribeNotifySound = window.electronAPI.ledger.onPlayNotifySound(() => {
+      playAutoRecordedSound()
+    })
     unsubscribeAutoRecorded = window.electronAPI.ledger.onAutoRecorded((payload) => {
       ElMessage.success({ message: formatAutoRecordedMessage(payload), duration: 4500 })
     })
@@ -45,6 +50,8 @@ onUnmounted(() => {
   unsubscribePresence = null
   unsubscribeAutoRecorded?.()
   unsubscribeAutoRecorded = null
+  unsubscribeNotifySound?.()
+  unsubscribeNotifySound = null
 })
 </script>
 

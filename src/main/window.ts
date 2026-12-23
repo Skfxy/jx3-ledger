@@ -61,7 +61,10 @@ export function createMainWindow(options: CreateWindowOptions = {}): BrowserWind
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
-      webSecurity: true
+      webSecurity: true,
+      // 自动记账提示音需要在窗口隐藏到托盘时也能立即播放，不依赖用户手势或后台节流
+      autoplayPolicy: 'no-user-gesture-required',
+      backgroundThrottling: false
     }
   })
 

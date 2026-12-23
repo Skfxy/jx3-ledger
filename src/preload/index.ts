@@ -39,6 +39,15 @@ import type {
  * 铁律：这里只暴露"具体方法"，不暴露 ipcRenderer 本身，
  * 也不提供 invoke(channel, ...) 这类万能入口。
  */
+
+// 主窗口刚加载完就自动记账时，渲染层可能还没注册监听：先缓存一次播放请求
+let notifySoundHandler: (() => void) | null = null
+let pendingNotifySound = false
+ipcRenderer.on(IPC.LEDGER_PLAY_NOTIFY_SOUND, () => {
+  if (notifySoundHandler) notifySoundHandler()
+  else pendingNotifySound = true
+})
+
 const api = {
   app: {
     getInfo: (): Promise<AppInfo> => ipcRenderer.invoke(IPC.APP_GET_INFO),
@@ -99,6 +108,17 @@ const api = {
       ipcRenderer.on(IPC.LEDGER_AUTO_RECORDED, listener)
       return () => {
         ipcRenderer.removeListener(IPC.LEDGER_AUTO_RECORDED, listener)
+      }
+    },
+    /** 订阅"记账成功提示音"；返回取消订阅函数 */
+    onPlayNotifySound: (handler: () => void): (() => void) => {
+      notifySoundHandler = handler
+      if (pendingNotifySound) {
+        pendingNotifySound = false
+        queueMicrotask(handler)
+      }
+      return () => {
+        if (notifySoundHandler === handler) notifySoundHandler = null
       }
     },
     /** 一场副本的明细（掉落 + 收支），拆分对话框用 */
