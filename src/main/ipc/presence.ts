@@ -3,6 +3,7 @@ import { IPC } from '@shared/ipc-channels'
 import type { CurrentRoleInfo } from '@shared/types'
 import { getDatabaseHandle } from '@main/database/runtime'
 import { syncCurrentRoleCharacter } from '@main/services/character-school-sync'
+import { syncCharacterGoldFromGame } from '@main/services/role-gold-sync'
 import { getCurrentRoleInfo, startCurrentRoleWatcher, stopCurrentRoleWatcher } from '@main/services/current-role-runtime'
 import { logError } from '@main/services/logger'
 import { refreshTraySummary, notifyRoleDetected } from '@main/services/tray'
@@ -45,6 +46,8 @@ export function startPresenceWatcher(dataDir: string): void {
               if (!role.school && synced.school) role = { ...role, school: synced.school }
               if (synced.created || synced.schoolChanged) notifyLedgerChanged()
             }
+            // 茗伊角色统计若提供金币字段就顺带同步；探测不到则保留手动值
+            if (syncCharacterGoldFromGame(db, dataDir) > 0) notifyLedgerChanged()
           } catch (error) {
             logError('presence-sync', error)
           }

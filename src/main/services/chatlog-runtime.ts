@@ -1,10 +1,10 @@
 import type Database from 'better-sqlite3'
 import { plainName, presenceDbPath, readPresence } from '@main/services/character-presence'
 import { ChatlogLedger } from '@main/services/chatlog-ledger'
-import type { ChatlogCharacter } from '@main/services/chatlog-ledger'
+import type { ChatlogCharacter, ChatlogOutcome } from '@main/services/chatlog-ledger'
 import { ChatlogWatcher } from '@main/services/chatlog-watcher'
 import { logError } from '@main/services/logger'
-import type { ChatlogDiagnostics } from '@shared/types'
+import type { AutoRecordedPayload, ChatlogDiagnostics } from '@shared/types'
 
 /**
  * 聊天记录补账的装配层：把「监听器 + 入库器 + 角色档案」粘起来交给主进程。
@@ -21,8 +21,37 @@ export interface ChatlogIngestOptions {
   getDb: () => Database.Database | null
   /** 有新账落地时回调（主进程用它通知界面刷新） */
   onLedgerChanged: () => void
+  /** 实时自动识别并新建一条账本时回调（用于成功提示） */
+  onAutoRecorded?: (payload: AutoRecordedPayload) => void
   onError?: (message: string) => void
   pollMs?: number
+  /** 计时注入，测试用 */
+  now?: () => number
+}
+
+/** 只提示最近这段时间内发生的入账，避免补扫历史聊天记录时通知风暴 */
+export const AUTO_RECORD_NOTIFY_WINDOW_MS = 120_000
+
+/**
+ * 判定一次入库结果是否应触发成功提示；命中返回通知载荷，否则返回 null。
+ * 抽成纯函数便于对「旧账补扫 / 尾巴更新 / 重复提示」直接写单测。
+ */
+export function resolveAutoRecordedNotification(
+  outcome: ChatlogOutcome,
+  nowMs: number,
+  notifiedRaids: ReadonlySet<number>,
+  windowMs = AUTO_RECORD_NOTIFY_WINDOW_MS
+): AutoRecordedPayload | null {
+  if (outcome.action !== 'created') return null
+  if (typeof outcome.raidId !== 'number' || notifiedRaids.has(outcome.raidId)) return null
+  if (typeof outcome.eventAt !== 'number') return null
+  if (nowMs - outcome.eventAt * 1000 > windowMs) return null
+  return {
+    raidId: outcome.raidId,
+    characterName: outcome.characterName?.trim() || '未知角色',
+    dungeonName: outcome.dungeonName?.trim() || '未知副本',
+    recordedAt: new Date(nowMs).toISOString()
+  }
 }
 
 export interface ChatlogIngestHandle {
@@ -94,6 +123,8 @@ export function startChatlogIngest(options: ChatlogIngestOptions): ChatlogIngest
   let lastError: string | null = null
   let lastErrorAt: string | null = null
   const skippedByReason: Record<string, number> = {}
+  const notifiedRaids = new Set<number>()
+  const nowMs = (): number => (options.now ? options.now() : Date.now())
 
   const recordError = (message: string, scope: string, error: unknown): void => {
     lastError = message
@@ -122,6 +153,13 @@ export function startChatlogIngest(options: ChatlogIngestOptions): ChatlogIngest
         } else {
           applied += 1
           options.onLedgerChanged()
+
+          // 只提示「实时新建」的账本：更新尾巴支出、重算旧账、历史补账都不提示
+          const notification = resolveAutoRecordedNotification(outcome, nowMs(), notifiedRaids)
+          if (notification) {
+            notifiedRaids.add(notification.raidId)
+            options.onAutoRecorded?.(notification)
+          }
         }
       } catch (error) {
         recordError(error instanceof Error ? error.message : String(error), 'chatlog-ingest', error)

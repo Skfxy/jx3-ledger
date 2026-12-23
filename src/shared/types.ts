@@ -557,6 +557,12 @@ export interface CharacterRow {
   schoolConfirmed: boolean
   /** MY#DATA 下的角色目录，用来和文件绑定 */
   roleDir: string
+  /** 背包现有金币（单位：金） */
+  gold: number
+  /** 是否计入角色页的背包金币合计 */
+  goldIncluded: boolean
+  /** 金币最近更新时间（ISO）；从未记录为 null */
+  goldUpdatedAt: string | null
   raidCount: number
   incomeTotal: number
   expenseTotal: number
@@ -575,9 +581,24 @@ export interface PendingCharacter {
 }
 
 /** 写心法的结果；失败时 `reason` 直接给界面显示 */
+/** 角色心法自动识别结果 */
 export interface CharacterSchoolResult {
   ok: boolean
   reason?: 'not-found' | 'unknown-school'
+}
+
+/** 新自动识别入账一条账本后，主进程推给渲染层的提示数据 */
+export interface AutoRecordedPayload {
+  raidId: number
+  characterName: string
+  dungeonName: string
+  recordedAt: string
+}
+
+/** 角色背包金币更新结果 */
+export interface CharacterGoldResult {
+  ok: boolean
+  reason?: 'not-found' | 'invalid-gold'
 }
 
 /** 统计里的一个分组（按副本 / 按角色 / 按月） */

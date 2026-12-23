@@ -47,6 +47,12 @@ export interface ChatlogOutcome {
   action: 'created' | 'updated' | 'skipped'
   raidId?: number
   reason?: string
+  /** 本次收口对应的角色名（created/updated 时带） */
+  characterName?: string
+  /** 本次收口对应的副本名（created/updated 时带） */
+  dungeonName?: string
+  /** 触发收口的到账时间（Unix 秒），用于判断是否实时事件 */
+  eventAt?: number
 }
 
 interface BufferedPurchase {
@@ -370,7 +376,14 @@ export class ChatlogLedger {
     session.settleText = null
     session.purchases = []
 
-    return { action, raidId, reason: `${income} 金` }
+    return {
+      action,
+      raidId,
+      reason: `${income} 金`,
+      characterName: character.name,
+      dungeonName,
+      eventAt: atTime
+    }
   }
 
   private insertExpense(

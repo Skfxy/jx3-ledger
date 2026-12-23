@@ -320,6 +320,9 @@ export function queryCharacters(db: Db): CharacterRow[] {
               COALESCE(c.school, '') AS school,
               c.school_confirmed AS schoolConfirmed,
               COALESCE(c.role_dir, '') AS roleDir,
+              COALESCE(c.gold, 0) AS gold,
+              COALESCE(c.gold_included, 1) AS goldIncluded,
+              c.gold_updated_at AS goldUpdatedAt,
               COUNT(r.id) AS raidCount,
               COALESCE(SUM(r.income_total), 0) AS incomeTotal,
               COALESCE(SUM(r.expense_total), 0) AS expenseTotal,
@@ -330,7 +333,12 @@ export function queryCharacters(db: Db): CharacterRow[] {
        GROUP BY c.id
        ORDER BY netTotal DESC, c.name ASC`
     )
-    .all() as Array<Omit<CharacterRow, 'lastDungeon' | 'schoolConfirmed'> & { schoolConfirmed: number }>
+    .all() as Array<
+      Omit<CharacterRow, 'lastDungeon' | 'schoolConfirmed' | 'goldIncluded'> & {
+        schoolConfirmed: number
+        goldIncluded: number
+      }
+    >
 
   // 最近一场打的什么本：窗口函数取每个角色最新的一行
   const latest = db
@@ -352,6 +360,8 @@ export function queryCharacters(db: Db): CharacterRow[] {
   return rows.map((row) => ({
     ...row,
     schoolConfirmed: row.schoolConfirmed === 1,
+    goldIncluded: row.goldIncluded === 1,
+    goldUpdatedAt: row.goldUpdatedAt ?? null,
     lastDungeon: dungeonOf.get(row.id) ?? ''
   }))
 }

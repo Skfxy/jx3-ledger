@@ -27,11 +27,20 @@ asarUnpack:
 
 ## userData 路径
 
-`src/main/index.ts` 在 `requestSingleInstanceLock()` 之前显式钉死：
+`src/main/index.ts` 在单实例锁之前显式设置：
+
+- 开发模式：`%APPDATA%\jx3-ledger`
+- 打包安装版：`<安装目录>\data`（不可写时回退 `%APPDATA%\jx3-ledger`）
+- 首次从旧版升级时通过 `services/data-location.ts` 一次性迁移并校验旧数据
 
 ```ts
 app.setName('jx3-ledger')
-app.setPath('userData', join(app.getPath('appData'), 'jx3-ledger'))
+const dataPlan = resolveDataLocation({
+  appDataDir: app.getPath('appData'),
+  exePath: app.getPath('exe'),
+  isPackaged: app.isPackaged
+})
+app.setPath('userData', dataPlan.root)
 ```
 
 不钉的话 dev 模式 `app.getName()` 是 `Electron`（库落到 `%APPDATA%\Electron`），打包后才是产品名，同一个用户会看到两套账本库。

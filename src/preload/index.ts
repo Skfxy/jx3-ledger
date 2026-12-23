@@ -2,6 +2,8 @@ import { contextBridge, ipcRenderer } from 'electron'
 import { IPC } from '@shared/ipc-channels'
 import type {
   AppInfo,
+  AutoRecordedPayload,
+  CharacterGoldResult,
   CharacterRow,
   CharacterSchoolResult,
   ChatlogDiagnostics,
@@ -91,6 +93,14 @@ const api = {
         ipcRenderer.removeListener(IPC.LEDGER_CHANGED, listener)
       }
     },
+    /** 订阅"自动识别并新建账本成功"提示；返回取消订阅函数 */
+    onAutoRecorded: (handler: (payload: AutoRecordedPayload) => void): (() => void) => {
+      const listener = (_event: unknown, payload: AutoRecordedPayload): void => handler(payload)
+      ipcRenderer.on(IPC.LEDGER_AUTO_RECORDED, listener)
+      return () => {
+        ipcRenderer.removeListener(IPC.LEDGER_AUTO_RECORDED, listener)
+      }
+    },
     /** 一场副本的明细（掉落 + 收支），拆分对话框用 */
     raidDetails: (raidId: number): Promise<RaidDetailRow[]> =>
       ipcRenderer.invoke(IPC.LEDGER_RAID_DETAILS, raidId),
@@ -125,7 +135,13 @@ const api = {
       ipcRenderer.invoke(IPC.CHARACTER_SCHOOL_PENDING),
     /** 写心法并置为已确认；失败原因原样返回 */
     setSchool: (characterId: number, school: string): Promise<CharacterSchoolResult> =>
-      ipcRenderer.invoke(IPC.CHARACTER_SCHOOL_SET, { characterId, school })
+      ipcRenderer.invoke(IPC.CHARACTER_SCHOOL_SET, { characterId, school }),
+    /** 写入背包金币（单位：金） */
+    setGold: (characterId: number, gold: number): Promise<CharacterGoldResult> =>
+      ipcRenderer.invoke(IPC.CHARACTER_GOLD_SET, { characterId, gold }),
+    /** 切换该角色是否计入背包金币合计 */
+    setGoldIncluded: (characterId: number, included: boolean): Promise<CharacterGoldResult> =>
+      ipcRenderer.invoke(IPC.CHARACTER_GOLD_INCLUDED_SET, { characterId, included })
   },
   stats: {
     /** 统计总览 + 按副本 / 按角色 / 按月；`from`/`to` 与账本筛选同义 */

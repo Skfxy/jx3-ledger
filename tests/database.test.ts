@@ -88,7 +88,8 @@ describe('connectDatabase 使用真实 001_init.sql', () => {
       '002_import_signature',
       '003_raid_totals_lock',
       '004_query_indexes',
-      '005_chat_sources'
+      '005_chat_sources',
+      '006_character_gold'
     ])
     expect(before).toBe(1)
   })

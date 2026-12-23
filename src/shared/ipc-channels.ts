@@ -38,6 +38,8 @@ export const IPC = {
   LEDGER_SUMMARY: 'ledger:summary',
   /** 账本：数据发生变化（主进程 → 渲染进程，导入或补偿完成后推） */
   LEDGER_CHANGED: 'ledger:changed',
+  /** 账本：自动识别成功新建一条账册（主进程 → 主窗口应用内提示） */
+  LEDGER_AUTO_RECORDED: 'ledger:auto-recorded',
   /** 账本：一场副本的明细（掉落 + 收支），拆分对话框用 */
   LEDGER_RAID_DETAILS: 'ledger:raid-details',
   /** 账本：场次详情页（标题 + 指标 + 收支 + 聊天来源时间线） */
@@ -65,6 +67,10 @@ export const IPC = {
   CHARACTER_SCHOOL_PENDING: 'character:school-pending',
   /** 角色：写心法并置「已确认」（E02-S6） */
   CHARACTER_SCHOOL_SET: 'character:school-set',
+  /** 角色：更新背包金币 */
+  CHARACTER_GOLD_SET: 'character:gold-set',
+  /** 角色：切换是否计入背包金币合计 */
+  CHARACTER_GOLD_INCLUDED_SET: 'character:gold-included-set',
   /** 统计：总览 + 按副本 / 按角色 / 按月 */
   STATS_OVERVIEW: 'stats:overview',
 

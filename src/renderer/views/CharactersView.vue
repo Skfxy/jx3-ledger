@@ -29,11 +29,14 @@ const loading = ref(false)
 const pending = ref<PendingCharacter[]>([])
 const pickerOpen = ref(false)
 const savingId = ref<number | null>(null)
+const savingGoldId = ref<number | null>(null)
 
 const totals = computed(() => {
   const raidCount = rows.value.reduce((sum, row) => sum + row.raidCount, 0)
   const net = rows.value.reduce((sum, row) => sum + row.netTotal, 0)
-  return { characters: rows.value.length, raidCount, net }
+  const goldRows = rows.value.filter((row) => row.goldIncluded)
+  const gold = goldRows.reduce((sum, row) => sum + row.gold, 0)
+  return { characters: rows.value.length, raidCount, net, gold, goldCount: goldRows.length }
 })
 
 /** 按门派分组给下拉用：30 条平铺太长 */
@@ -49,6 +52,18 @@ const schoolGroups = computed(() => {
 
 function money(value: number): string {
   return Math.round(value).toLocaleString('zh-CN')
+}
+
+/** 金币大数按「砖 + 金」展示（1 砖 = 10000 金） */
+function formatGold(value: number): string {
+  const goldValue = Math.max(0, Math.round(value))
+  if (goldValue === 0) return '0 金'
+  const brick = Math.floor(goldValue / 10000)
+  const rest = goldValue % 10000
+  if (brick <= 0) return `${rest.toLocaleString('zh-CN')} 金`
+  return rest > 0
+    ? `${brick.toLocaleString('zh-CN')}砖 ${rest.toLocaleString('zh-CN')}金`
+    : `${brick.toLocaleString('zh-CN')}砖`
 }
 
 function shortTime(iso: string | null): string {
@@ -103,6 +118,57 @@ async function changeSchool(row: CharacterRow, school: string): Promise<void> {
   }
 }
 
+/** 更新背包金币：仅 0 ~ 10 亿整数，失败重新加载恢复真实值 */
+async function changeGold(row: CharacterRow, value: number | undefined): Promise<void> {
+  if (savingGoldId.value !== null) return
+  const gold = Number(value ?? 0)
+  if (!Number.isInteger(gold) || gold < 0 || gold > 1_000_000_000) {
+    ElMessage.error('金币需为 0 ~ 1,000,000,000 的整数')
+    await load()
+    return
+  }
+  if (gold === row.gold) return
+  savingGoldId.value = row.id
+  try {
+    const result = await window.electronAPI.character.setGold(row.id, gold)
+    if (!result.ok) {
+      ElMessage.error(
+        result.reason === 'invalid-gold' ? '金币需为 0 ~ 1,000,000,000 的整数' : '角色不存在，可能已被删除'
+      )
+      await load()
+      return
+    }
+    await load()
+    ElMessage.success(`${row.name} 的背包金币已更新为 ${formatGold(gold)}`)
+  } catch (error) {
+    console.error('[characters] 写金币失败', error)
+    ElMessage.error('保存失败，详情见日志')
+    await load()
+  } finally {
+    savingGoldId.value = null
+  }
+}
+
+/** 切换角色是否计入背包金币合计 */
+async function changeGoldIncluded(row: CharacterRow, included: boolean): Promise<void> {
+  if (savingGoldId.value !== null) return
+  if (included === row.goldIncluded) return
+  savingGoldId.value = row.id
+  try {
+    const result = await window.electronAPI.character.setGoldIncluded(row.id, included)
+    if (!result.ok) {
+      ElMessage.error('角色不存在，可能已被删除')
+    }
+    await load()
+  } catch (error) {
+    console.error('[characters] 写金币合计开关失败', error)
+    ElMessage.error('保存失败，详情见日志')
+    await load()
+  } finally {
+    savingGoldId.value = null
+  }
+}
+
 /** 弹框里存好一个角色，把待确认列表同步掉 */
 async function onPickerSaved(characterId: number): Promise<void> {
   pending.value = pending.value.filter((item) => item.id !== characterId)
@@ -151,6 +217,11 @@ onUnmounted(() => {
         <span class="label">累计净收益</span>
         <strong :class="totals.net >= 0 ? 'gain' : 'loss'">{{ money(totals.net) }}</strong>
       </div>
+      <div class="stat-card stat-card-gold">
+        <span class="label">背包金币合计</span>
+        <strong>{{ formatGold(totals.gold) }}</strong>
+        <span class="stat-hint">{{ totals.goldCount }} / {{ rows.length }} 个角色计入</span>
+      </div>
     </div>
 
     <el-table
@@ -188,6 +259,40 @@ onUnmounted(() => {
               </el-option>
             </el-option-group>
           </el-select>
+        </template>
+      </el-table-column>
+      <el-table-column label="背包金币" width="150" align="right">
+        <template #default="{ row }">
+          <el-input-number
+            class="gold-input"
+            :model-value="row.gold"
+            :min="0"
+            :max="1000000000"
+            :step="1000"
+            :precision="0"
+            :controls="false"
+            size="small"
+            :disabled="savingGoldId === row.id"
+            :title="
+              row.goldUpdatedAt
+                ? `更新于 ${new Date(row.goldUpdatedAt).toLocaleString('zh-CN')}`
+                : '尚未记录，可直接输入背包现有金币'
+            "
+            data-testid="gold-input"
+            @click.stop
+            @change="(value: number | undefined) => changeGold(row, value)"
+          />
+        </template>
+      </el-table-column>
+      <el-table-column label="计入合计" width="88" align="center">
+        <template #default="{ row }">
+          <el-switch
+            :model-value="row.goldIncluded"
+            :loading="savingGoldId === row.id"
+            data-testid="gold-included-switch"
+            @click.stop
+            @change="(value: boolean | string | number) => changeGoldIncluded(row, value === true)"
+          />
         </template>
       </el-table-column>
       <el-table-column prop="raidCount" label="场次" width="80" align="right" />
@@ -229,7 +334,7 @@ onUnmounted(() => {
 <style scoped>
 .stat-row {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
   margin-bottom: 16px;
 }
@@ -242,6 +347,15 @@ onUnmounted(() => {
   border: 1px solid var(--el-border-color-lighter);
   border-radius: 8px;
   background: var(--el-fill-color-lighter);
+}
+
+.stat-card-gold strong {
+  color: #b8860b;
+}
+
+.stat-card .stat-hint {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
 }
 
 .stat-card .label {
@@ -285,6 +399,15 @@ onUnmounted(() => {
 .school-select :deep(.el-select__wrapper.is-focused) {
   box-shadow: 0 0 0 1px var(--el-border-color) inset;
   padding-left: 8px;
+}
+
+.gold-input {
+  width: 100%;
+}
+
+.gold-input :deep(.el-input__inner) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 .last-time {

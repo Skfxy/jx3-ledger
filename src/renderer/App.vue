@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
+import { formatAutoRecordedMessage } from '@shared/auto-record'
 import { useAppStore } from '@renderer/stores/app'
 import AppLayout from '@renderer/layouts/AppLayout.vue'
 
@@ -12,6 +14,7 @@ const isFloatBall = computed(() => router.currentRoute.value.name === 'float-bal
 
 let unsubscribeNav: (() => void) | null = null
 let unsubscribePresence: (() => void) | null = null
+let unsubscribeAutoRecorded: (() => void) | null = null
 
 onMounted(() => {
   // 启动即拉一次运行环境信息，供关于页与诊断使用
@@ -26,6 +29,13 @@ onMounted(() => {
   unsubscribeNav = window.electronAPI.nav.onGo((path) => {
     void router.push(path)
   })
+
+  // 自动记账成功提示：仅主窗口显示（悬浮球小窗不弹大 toast）
+  if (!isFloatBall.value) {
+    unsubscribeAutoRecorded = window.electronAPI.ledger.onAutoRecorded((payload) => {
+      ElMessage.success({ message: formatAutoRecordedMessage(payload), duration: 4500 })
+    })
+  }
 })
 
 onUnmounted(() => {
@@ -33,6 +43,8 @@ onUnmounted(() => {
   unsubscribeNav = null
   unsubscribePresence?.()
   unsubscribePresence = null
+  unsubscribeAutoRecorded?.()
+  unsubscribeAutoRecorded = null
 })
 </script>
 

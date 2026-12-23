@@ -157,6 +157,22 @@ export function notifyRoleDetected(role: { name: string; server: string; school:
   }
 }
 
+/** 通用托盘气泡提示；没有托盘或平台不支持时静默返回 false */
+export function showTrayBalloon(title: string, content: string): boolean {
+  if (!tray) return false
+  try {
+    if (process.platform === 'win32') {
+      tray.displayBalloon({ title, content, iconType: 'info' })
+      return true
+    }
+    tray.setToolTip(`${title} · ${content}`)
+    return true
+  } catch (error) {
+    console.warn('[tray] 气泡提示失败:', error)
+    return false
+  }
+}
+
 /** 菜单里的数字或角色变了就刷新一次；没有托盘时什么也不做 */
 export function refreshTraySummary(): void {
   if (!tray) return

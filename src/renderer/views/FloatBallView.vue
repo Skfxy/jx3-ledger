@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watchEffect } from 'vue'
 import { APP_DISPLAY_NAME } from '@shared/constants'
 import { useAppStore } from '@renderer/stores/app'
+import { schoolIconUrl } from '@renderer/utils/school-icons'
 
 /**
  * 悬浮球本体（E05-S3）。
@@ -17,6 +18,9 @@ import { useAppStore } from '@renderer/stores/app'
 const MOVE_THRESHOLD = 4
 
 const appStore = useAppStore()
+
+/** 检测到角色且能识别门派后，球体内换成对应的白色矢量门派图标 */
+const schoolIcon = computed(() => schoolIconUrl(appStore.currentRole?.school))
 
 /** 悬浮球窗口没有侧栏，悬停提示与窗口标题带上当前角色 */
 const roleSummary = computed(() => {
@@ -126,7 +130,14 @@ onBeforeUnmount(() => {
     @contextmenu="onContextMenu"
     @wheel="onWheel"
   >
-    <span class="glyph">账</span>
+    <img
+      v-if="schoolIcon"
+      class="school-icon"
+      :src="schoolIcon"
+      alt=""
+      draggable="false"
+    />
+    <span v-else class="glyph">账</span>
   </div>
 </template>
 
@@ -161,5 +172,15 @@ onBeforeUnmount(() => {
   font-weight: 600;
   font-family: 'Microsoft YaHei', 'PingFang SC', sans-serif;
   pointer-events: none;
+}
+
+.school-icon {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+  /* 矢量源为黑色，统一渲染为纯白 */
+  filter: brightness(0) invert(1);
 }
 </style>

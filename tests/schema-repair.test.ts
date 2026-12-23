@@ -28,7 +28,7 @@ function columnNames(db: Database.Database): string[] {
 }
 
 describe('历史库 characters 缺列自愈', () => {
-  it('旧库只有 5 列且迁移版本已记满，跑迁移后会补齐 school / school_confirmed / role_dir / note', () => {
+  it('旧库只有 5 列且迁移版本已记满 001~005，跑迁移后会补 006 金币列，自愈补齐历史缺列', () => {
     const db = makeTempDb()
     try {
       // 复刻真机旧库：早期 001 建的 characters + 版本记录已到 005
@@ -51,9 +51,17 @@ describe('历史库 characters 缺列自愈', () => {
       expect(columnNames(db)).toEqual(['id', 'name', 'server', 'created_at', 'updated_at'])
 
       const result = runMigrations(db, loadMigrationsFromDir(MIGRATIONS_DIR))
-      expect(result.appliedCount).toBe(0)
+      expect(result.appliedCount).toBe(1)
       expect(columnNames(db)).toEqual(
-        expect.arrayContaining(['school', 'school_confirmed', 'role_dir', 'note'])
+        expect.arrayContaining([
+          'school',
+          'school_confirmed',
+          'role_dir',
+          'note',
+          'gold',
+          'gold_included',
+          'gold_updated_at'
+        ])
       )
 
       // 补列后写入角色不再报错

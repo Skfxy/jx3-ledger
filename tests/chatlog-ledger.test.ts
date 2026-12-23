@@ -94,7 +94,19 @@ describe('场次三段式：进本 → 结算信号 → 到账', () => {
   it('12-14 那场按到账 16888 金入账，支出 13100 金', () => {
     const handle = makeDb()
     const ledger = makeLedger(handle)
-    playRealRaid(ledger)
+    ledger.handle(raidStart(T_START))
+    ledger.handle(raidName(T_START + 60, '25人英雄洛阳之战'))
+    ledger.handle(purchase(T_START + 3793, '凌峦囊', 3000))
+    ledger.handle(purchase(T_START + 3808, '河清砂·暗器（破防）', 100))
+    ledger.handle(purchase(T_START + 3872, '元元衣·霸刀', 10000))
+    ledger.handle(settleRequest(T_SETTLE))
+    const outcome = ledger.handle(moneyGain(T_GAIN, 1688800))
+    expect(outcome).toMatchObject({
+      action: 'created',
+      characterName: NAME,
+      dungeonName: '25人英雄洛阳之战',
+      eventAt: T_GAIN
+    })
 
     const raids = handle.db.prepare('SELECT * FROM raids').all() as Array<Record<string, unknown>>
     expect(raids).toHaveLength(1)

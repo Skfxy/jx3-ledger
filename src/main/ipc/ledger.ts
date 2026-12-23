@@ -37,6 +37,7 @@ import {
   listUnconfirmedCharacters,
   setCharacterSchool
 } from '@main/services/character-school'
+import { setCharacterGold, setCharacterGoldIncluded } from '@main/services/character-gold'
 import { getMainWindow } from '@main/window'
 
 /**
@@ -95,6 +96,45 @@ export function registerLedgerIpc(): void {
       return setCharacterSchool(db, { characterId, school: input.school })
     } catch (error) {
       console.error('[character] 写心法失败:', error)
+      return { ok: false, reason: 'not-found' }
+    }
+  })
+
+  ipcMain.handle(IPC.CHARACTER_GOLD_SET, (_event, payload: unknown) => {
+    const db = getDatabaseHandle()?.db
+    if (!db) return { ok: false, reason: 'not-found' }
+    const input = (payload ?? {}) as { characterId?: unknown; gold?: unknown }
+    const characterId = Number(input.characterId)
+    if (!Number.isInteger(characterId) || characterId <= 0) {
+      return { ok: false, reason: 'not-found' }
+    }
+    const gold = Number(input.gold)
+    if (!Number.isInteger(gold) || gold < 0) return { ok: false, reason: 'invalid-gold' }
+    try {
+      const result = setCharacterGold(db, { characterId, gold })
+      if (result.ok) notifyLedgerChanged()
+      return result
+    } catch (error) {
+      console.error('[character] 写金币失败:', error)
+      return { ok: false, reason: 'not-found' }
+    }
+  })
+
+  ipcMain.handle(IPC.CHARACTER_GOLD_INCLUDED_SET, (_event, payload: unknown) => {
+    const db = getDatabaseHandle()?.db
+    if (!db) return { ok: false, reason: 'not-found' }
+    const input = (payload ?? {}) as { characterId?: unknown; included?: unknown }
+    const characterId = Number(input.characterId)
+    if (!Number.isInteger(characterId) || characterId <= 0) {
+      return { ok: false, reason: 'not-found' }
+    }
+    if (typeof input.included !== 'boolean') return { ok: false, reason: 'not-found' }
+    try {
+      const result = setCharacterGoldIncluded(db, { characterId, included: input.included })
+      if (result.ok) notifyLedgerChanged()
+      return result
+    } catch (error) {
+      console.error('[character] 写金币合计开关失败:', error)
       return { ok: false, reason: 'not-found' }
     }
   })

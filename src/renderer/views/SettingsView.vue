@@ -496,7 +496,7 @@ onMounted(() => {
       </div>
 
       <p class="note">
-        程序装在哪和数据存在哪是两个地方：安装目录里只有程序本体，账本、日志、报告、快照都在下面这个目录。
+        打包版数据默认存放在安装目录下的 <code>data</code> 文件夹；安装目录不可写时会回退到系统用户目录。卸载程序时默认保留该数据目录，避免误删历史账本。
       </p>
 
       <el-descriptions :column="1" border size="small" class="dir-info">

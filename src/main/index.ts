@@ -1,6 +1,5 @@
-import { app, BrowserWindow, globalShortcut } from 'electron'
-import { join } from 'node:path'
-import { APP_ID } from '@shared/constants'
+import { app, BrowserWindow, dialog, globalShortcut } from 'electron'
+import { APP_DISPLAY_NAME, APP_ID } from '@shared/constants'
 import { registerIpc } from '@main/ipc'
 import { initFloatBall } from '@main/ipc/window'
 import { notifyLedgerChanged } from '@main/ipc/ledger'
@@ -16,6 +15,7 @@ import { closeDatabase, getDatabaseHandle, initDatabase } from '@main/database/r
 import { readConfig, summarize } from '@main/services/app-config'
 import { startChatlogIngest } from '@main/services/chatlog-runtime'
 import type { ChatlogIngestHandle } from '@main/services/chatlog-runtime'
+import { handleAutoRecorded } from '@main/services/auto-record-notify'
 import { startSchoolSync } from '@main/services/character-school-sync'
 import type { SchoolSyncHandle } from '@main/services/character-school-sync'
 import { flushFloatBall, toggleMainWindow } from '@main/services/float-ball'
@@ -24,22 +24,28 @@ import { startGamePolling, stopGamePolling } from '@main/services/game-process'
 import { initLogger, logError } from '@main/services/logger'
 import { shouldStartHidden } from '@main/services/startup'
 import { ensureDataDirs } from '@main/services/storage-dirs'
+import {
+  coreDataSize,
+  formatBytes,
+  migrateLegacyData,
+  needsDataMigration,
+  resolveDataLocation
+} from '@main/services/data-location'
 import { createTray, destroyTray, notifyGameStarted, refreshTraySummary } from '@main/services/tray'
 
 // userData 目录必须显式钉死：dev 模式下 app.getName() 是 "Electron"，
 // 打包后才是产品名，不钉就会出现「同一个用户两套账本库」。
 // 必须在 requestSingleInstanceLock 之前设置，单实例锁也依赖这个目录。
+//
+// 打包版默认落到 <安装目录>\data（释放系统盘），安装目录不可写时回退 %APPDATA%\jx3-ledger；
+// 旧数据的一次性迁移在 whenReady 里弹确认框后执行。
 app.setName('jx3-ledger')
-app.setPath('userData', join(app.getPath('appData'), 'jx3-ledger'))
-
-// 日志目录要第一时间就绪：后面任何一步炸了，都得有地方落盘
-initLogger(app.getPath('userData'))
-
-// logs / reports / tmp / sources 一次建全：目录不存在会让用户以为程序没在工作
-const dataDirs = ensureDataDirs(app.getPath('userData'))
-for (const item of dataDirs.failed) {
-  logError('storage-dirs', new Error(`创建 ${item.name} 目录失败：${item.error}`))
-}
+const dataPlan = resolveDataLocation({
+  appDataDir: app.getPath('appData'),
+  exePath: app.getPath('exe'),
+  isPackaged: app.isPackaged
+})
+app.setPath('userData', dataPlan.root)
 
 process.on('uncaughtException', (error) => {
   logError('main-uncaught', error)
@@ -71,7 +77,60 @@ if (!gotLock) {
 // Windows 通知与任务栏分组需要显式设置
 app.setAppUserModelId(APP_ID)
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  let finalRoot = dataPlan.root
+  let locationWarning = dataPlan.fallbackReason ?? ''
+
+  // 打包版首次运行：旧数据在 %APPDATA%\jx3-ledger 且安装目录 data 为空时，确认后安全迁移
+  if (dataPlan.mode === 'install-dir' && dataPlan.targetDir && needsDataMigration(dataPlan)) {
+    const legacyDir = dataPlan.legacyDir
+    const targetDir = dataPlan.targetDir
+    let accepted = false
+    try {
+      accepted =
+        dialog.showMessageBoxSync({
+          type: 'question',
+          buttons: ['迁移到安装目录', '暂不迁移'],
+          defaultId: 0,
+          cancelId: 1,
+          noLink: true,
+          title: APP_DISPLAY_NAME,
+          message: '检测到旧版账本数据，是否迁移到程序安装目录？',
+          detail:
+            `旧目录：${legacyDir}\n新目录：${targetDir}\n` +
+            `核心数据约 ${formatBytes(coreDataSize(legacyDir))}。迁移成功后会清理旧目录以释放系统盘空间；` +
+            '游戏目录配置与历史账本都会保留。'
+        }) === 0
+    } catch (error) {
+      accepted = false
+      locationWarning = `迁移确认框打开失败：${error instanceof Error ? error.message : String(error)}`
+    }
+
+    if (accepted) {
+      const report = migrateLegacyData(legacyDir, targetDir)
+      if (report.status === 'migrated') {
+        finalRoot = targetDir
+      } else {
+        finalRoot = legacyDir
+        locationWarning = `迁移到安装目录失败（${report.message}），本次继续使用旧数据目录`
+      }
+    } else {
+      finalRoot = legacyDir
+      locationWarning = '用户暂未迁移到安装目录，本次继续使用旧数据目录'
+    }
+  }
+
+  app.setPath('userData', finalRoot)
+  // 日志目录就绪后再往下走：任何一步炸了都有地方落盘
+  initLogger(finalRoot)
+  if (locationWarning) logError('data-location', new Error(locationWarning))
+
+  // logs / reports / tmp / sources 一次建全：目录不存在会让用户以为程序没在工作
+  const dataDirs = ensureDataDirs(finalRoot)
+  for (const item of dataDirs.failed) {
+    logError('storage-dirs', new Error(`创建 ${item.name} 目录失败：${item.error}`))
+  }
+
   registerIpc()
   createMainWindow({ show: !startHidden })
 
@@ -142,7 +201,8 @@ app.whenReady().then(() => {
           notifyLedgerChanged()
           // 补账可能刚建出新角色：立刻用在场库里的 force 给它预填心法
           schoolSync?.syncNow()
-        }
+        },
+        onAutoRecorded: (payload) => handleAutoRecorded(payload)
       })
       setChatlogDiagnosticsProvider(() => chatlogIngest?.diagnostics() ?? emptyChatlogDiagnostics())
 
