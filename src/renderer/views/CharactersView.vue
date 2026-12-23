@@ -275,7 +275,7 @@ onUnmounted(() => {
             :disabled="savingGoldId === row.id"
             :title="
               row.goldUpdatedAt
-                ? `更新于 ${new Date(row.goldUpdatedAt).toLocaleString('zh-CN')}`
+                ? `更新于 ${new Date(row.goldUpdatedAt).toLocaleString('zh-CN')}（自动读取自游戏，可手动修正）`
                 : '尚未记录，可直接输入背包现有金币'
             "
             data-testid="gold-input"

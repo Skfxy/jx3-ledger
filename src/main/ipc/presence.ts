@@ -3,7 +3,7 @@ import { IPC } from '@shared/ipc-channels'
 import type { CurrentRoleInfo } from '@shared/types'
 import { getDatabaseHandle } from '@main/database/runtime'
 import { syncCurrentRoleCharacter } from '@main/services/character-school-sync'
-import { syncCharacterGoldFromGame } from '@main/services/role-gold-sync'
+import { syncCharacterGoldForGuid, syncCharacterGoldFromGame } from '@main/services/role-gold-sync'
 import { getCurrentRoleInfo, startCurrentRoleWatcher, stopCurrentRoleWatcher } from '@main/services/current-role-runtime'
 import { logError } from '@main/services/logger'
 import { refreshTraySummary, notifyRoleDetected } from '@main/services/tray'
@@ -17,6 +17,10 @@ import { notifyLedgerChanged } from '@main/ipc/ledger'
 
 /** 只对"换了角色"提示一次，进副本导致 inDungeon 变化不重复弹气泡 */
 let lastNotifiedGuid: string | null = null
+
+/** 在线期间每 15 秒刷新当前角色背包金币（只读该角色自己的 userdata.db，开销很小） */
+const GOLD_SYNC_POLL_MS = 15_000
+let goldSyncTimer: NodeJS.Timeout | null = null
 
 export function registerPresenceIpc(): void {
   ipcMain.handle(IPC.PRESENCE_CURRENT, (): CurrentRoleInfo | null => getCurrentRoleInfo())
@@ -32,6 +36,22 @@ export function broadcastPresence(role: CurrentRoleInfo | null): void {
 /** 配置好游戏目录后启动角色轮询；onChange 里统一广播 */
 export function startPresenceWatcher(dataDir: string): void {
   lastNotifiedGuid = null
+  if (goldSyncTimer) {
+    clearInterval(goldSyncTimer)
+    goldSyncTimer = null
+  }
+  goldSyncTimer = setInterval(() => {
+    const role = getCurrentRoleInfo()
+    if (!role?.guid) return
+    const db = getDatabaseHandle()?.db
+    if (!db) return
+    try {
+      if (syncCharacterGoldForGuid(db, dataDir, role.guid) > 0) notifyLedgerChanged()
+    } catch (error) {
+      logError('presence-gold-sync', error)
+    }
+  }, GOLD_SYNC_POLL_MS)
+  goldSyncTimer.unref?.()
   startCurrentRoleWatcher({
     dataDir,
     onChange: (detected) => {
@@ -68,5 +88,9 @@ export function startPresenceWatcher(dataDir: string): void {
 }
 
 export function stopPresenceWatcher(): void {
+  if (goldSyncTimer) {
+    clearInterval(goldSyncTimer)
+    goldSyncTimer = null
+  }
   stopCurrentRoleWatcher()
 }

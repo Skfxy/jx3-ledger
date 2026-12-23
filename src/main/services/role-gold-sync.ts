@@ -14,14 +14,23 @@ export interface GameGoldEntry {
   gold: number
 }
 
+type MyBinaryValue = number | string | boolean | null | { [key: string]: MyBinaryValue }
+
+export interface RoleStatGold {
+  guid: string
+  gold: number
+}
+
 /**
- * 从茗伊本地数据里尽力读取角色当前金币。
+ * 从茗伊本地数据里读取角色当前金币。
  *
- * 茗伊「角色统计」的金币存储随版本变化，且并非所有用户都开启；
- * 因此这里按**表结构探测**而不是硬编码某张表：
+ * 主要数据源：`<guid>@zhcn_hd/userdata/userdata.db` 的 `data` 表，
+ * key 为 `MY_RoleStatistics_RoleStat.tAlertTodayVal` 的二进制序列化 Lua 表，
+ * 其中 `d.money = { nGold, nSilver, nCopper }` 就是角色当前金币。
+ *
+ * 同时保留旧版按表结构探测的逻辑，兼容其他茗伊版本/插件额外写入的金币表。
  * - 只读扫描 `MY#DATA/<角色>@zhcn_hd/userdata` 与 `!all-users@zhcn_hd/userdata` 下的 SQLite 文件；
- * - 找同时含身份列（guid 或 name+server）和金币列（gold / coin / money / currency / jin 等）的表；
- * - 值为 0~上限整数才接受；
+ * - 金币值为 0~上限整数才接受；
  * - 找不到、格式不符、文件被占用一律返回空结果，绝不抛错、绝不写猜测值。
  *
  * 手动输入始终是权威兜底：自动同步只更新 `gold` 与 `gold_updated_at`，不碰 `gold_included`。
@@ -97,6 +106,165 @@ function withReadonlyCopy<T>(file: string, fn: (db: Db) => T, fallback: T): T {
   }
 }
 
+const MAX_BINARY_DEPTH = 32
+
+function ensureBytes(buffer: Buffer, offset: number, count: number): void {
+  if (offset < 0 || count < 0 || offset + count > buffer.length) {
+    throw new Error('truncated binary value')
+  }
+}
+
+/** 解析茗伊二进制序列化 Lua 值：t=table, s=string, n=double, b=boolean, z/N=nil */
+function decodeMyBinaryValue(
+  buffer: Buffer,
+  state: { offset: number },
+  depth = 0
+): MyBinaryValue {
+  if (depth > MAX_BINARY_DEPTH) throw new Error('binary nesting too deep')
+  ensureBytes(buffer, state.offset, 1)
+  const tag = String.fromCharCode(buffer[state.offset])
+  state.offset += 1
+
+  if (tag === 'n') {
+    ensureBytes(buffer, state.offset, 8)
+    const value = buffer.readDoubleLE(state.offset)
+    state.offset += 8
+    return value
+  }
+  if (tag === 's') {
+    ensureBytes(buffer, state.offset, 2)
+    const length = buffer.readUInt16LE(state.offset)
+    state.offset += 2
+    ensureBytes(buffer, state.offset, length)
+    const value = buffer.subarray(state.offset, state.offset + length).toString('utf8')
+    state.offset += length
+    return value
+  }
+  if (tag === 'b') {
+    ensureBytes(buffer, state.offset, 1)
+    const value = buffer[state.offset] !== 0
+    state.offset += 1
+    return value
+  }
+  if (tag === 'z' || tag === 'N') return null
+  if (tag === 't') {
+    ensureBytes(buffer, state.offset, 2)
+    const count = buffer.readUInt16LE(state.offset)
+    state.offset += 2
+    const table = Object.create(null) as { [key: string]: MyBinaryValue }
+    for (let index = 0; index < count; index += 1) {
+      const key = decodeMyBinaryValue(buffer, state, depth + 1)
+      const value = decodeMyBinaryValue(buffer, state, depth + 1)
+      table[String(key)] = value
+    }
+    return table
+  }
+  throw new Error(`unsupported binary tag: ${tag}`)
+}
+
+function isBinaryRecord(value: MyBinaryValue): value is { [key: string]: MyBinaryValue } {
+  return typeof value === 'object' && value !== null
+}
+
+function toFiniteNumber(value: MyBinaryValue | undefined): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null
+  return value
+}
+
+/** 从 tAlertTodayVal 二进制值中提取 d.money 的当前金币（单位：金，向下取整） */
+export function parseRoleStatGold(buffer: Buffer): RoleStatGold | null {
+  try {
+    const root = decodeMyBinaryValue(buffer, { offset: 0 })
+    if (!isBinaryRecord(root)) return null
+    const d = root.d
+    if (!isBinaryRecord(d)) return null
+    const money = d.money
+    if (!isBinaryRecord(money)) return null
+
+    const goldPart = toFiniteNumber(money.nGold)
+    const silverPart = money.nSilver === undefined ? 0 : toFiniteNumber(money.nSilver)
+    const copperPart = money.nCopper === undefined ? 0 : toFiniteNumber(money.nCopper)
+    if (goldPart === null || goldPart < 0) return null
+    if (silverPart === null || silverPart < 0) return null
+    if (copperPart === null || copperPart < 0) return null
+
+    const total = goldPart + silverPart / 100 + copperPart / 10000
+    if (!Number.isFinite(total) || total < 0) return null
+    const gold = Math.floor(total + 1e-6)
+    if (!Number.isInteger(gold) || gold < 0 || gold > MAX_CHARACTER_GOLD) return null
+
+    const guid = typeof d.guid === 'string' ? d.guid.trim() : ''
+    return { guid, gold }
+  } catch {
+    return null
+  }
+}
+
+function quoteIdent(name: string): string {
+  return `"${name.replace(/"/g, '""')}"`
+}
+
+function readTableColumns(db: Db, table: string): string[] {
+  try {
+    return (
+      db.prepare(`PRAGMA table_info(${quoteIdent(table)})`).all() as Array<{ name: string }>
+    ).map((col) => col.name)
+  } catch {
+    return []
+  }
+}
+
+function readTableNames(db: Db): string[] {
+  try {
+    return (
+      db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{
+        name: string
+      }>
+    ).map((row) => row.name)
+  } catch {
+    return []
+  }
+}
+
+/** 读取 userdata.db 这类 key/value 表里的角色统计金币 */
+function readRoleStatEntriesFromDb(db: Db): GameGoldEntry[] {
+  const entries: GameGoldEntry[] = []
+  for (const table of readTableNames(db)) {
+    const columns = readTableColumns(db, table)
+    const lowerMap = new Map(columns.map((col) => [col.toLowerCase(), col]))
+    const keyCol = lowerMap.get('key')
+    const valueCol = lowerMap.get('value')
+    if (!keyCol || !valueCol) continue
+
+    let rows: Array<{ keyValue?: unknown; rawValue?: unknown }> = []
+    try {
+      rows = db
+        .prepare(
+          `SELECT ${quoteIdent(keyCol)} AS keyValue, ${quoteIdent(valueCol)} AS rawValue
+             FROM ${quoteIdent(table)}
+            WHERE ${quoteIdent(keyCol)} LIKE ?
+            LIMIT 50`
+        )
+        .all('%tAlertTodayVal%') as Array<{ keyValue?: unknown; rawValue?: unknown }>
+    } catch {
+      continue
+    }
+
+    for (const row of rows) {
+      if (!String(row.keyValue ?? '').includes('tAlertTodayVal')) continue
+      const raw = row.rawValue
+      let buffer: Buffer | null = null
+      if (Buffer.isBuffer(raw)) buffer = raw
+      else if (raw instanceof Uint8Array) buffer = Buffer.from(raw)
+      if (!buffer || buffer.length === 0) continue
+      const parsed = parseRoleStatGold(buffer)
+      if (!parsed) continue
+      entries.push({ guid: parsed.guid, name: '', server: '', gold: parsed.gold })
+    }
+  }
+  return entries
+}
+
 /** 列名是否像金币字段（排除 equip_score / 金币变化等非余额字段） */
 export function isGoldColumn(name: string): boolean {
   const lower = name.toLowerCase()
@@ -105,31 +273,13 @@ export function isGoldColumn(name: string): boolean {
   return /(^|_)(gold|coin|money|currency|jin|cash)($|_)/.test(lower) || lower.includes('金币')
 }
 
-/** 从单个只读库中探测角色金币表 */
+/** 从单个只读库中读取角色金币：优先角色统计二进制字段，再结构探测金币表 */
 export function readGoldEntriesFromDb(db: Db): GameGoldEntry[] {
-  let tables: string[] = []
-  try {
-    tables = (
-      db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{
-        name: string
-      }>
-    ).map((row) => row.name)
-  } catch {
-    return []
-  }
+  const entries: GameGoldEntry[] = readRoleStatEntriesFromDb(db)
+  const tables = readTableNames(db)
 
-  const entries: GameGoldEntry[] = []
   for (const table of tables) {
-    let columns: string[] = []
-    try {
-      columns = (
-        db.prepare(`PRAGMA table_info("${table.replace(/"/g, '""')}")`).all() as Array<{
-          name: string
-        }>
-      ).map((col) => col.name)
-    } catch {
-      continue
-    }
+    const columns = readTableColumns(db, table)
     const goldCol = columns.find(isGoldColumn)
     if (!goldCol) continue
 
@@ -142,13 +292,13 @@ export function readGoldEntriesFromDb(db: Db): GameGoldEntry[] {
     const selectCols = columns.filter((col) =>
       [guidCol, nameCol, serverCol, goldCol].some((target) => target && target === col)
     )
-    const selectList = selectCols.map((col) => `"${col.replace(/"/g, '""')}"`).join(', ')
+    const selectList = selectCols.map(quoteIdent).join(', ')
     const hasTime = lowerMap.has('time')
     const orderBy = hasTime ? ` ORDER BY "time" DESC` : ''
     let rows: Array<Record<string, unknown>> = []
     try {
       rows = db
-        .prepare(`SELECT ${selectList} FROM "${table.replace(/"/g, '""')}"${orderBy} LIMIT 2000`)
+        .prepare(`SELECT ${selectList} FROM ${quoteIdent(table)}${orderBy} LIMIT 2000`)
         .all() as Array<Record<string, unknown>>
     } catch {
       continue
@@ -203,12 +353,29 @@ export function readGameGoldEntries(dataDir: string): GameGoldEntry[] {
   return entries
 }
 
+/** 只读当前角色自己的 userdata.db，供在线期间轻量轮询金币 */
+export function readCharacterGoldFromGame(dataDir: string, guid: string): number | null {
+  if (!guid || !existsSync(dataDir)) return null
+  for (const entry of readDirSafe(dataDir)) {
+    if (!entry.isDirectory()) continue
+    if (entry.name !== guid && !entry.name.startsWith(`${guid}@`)) continue
+    const file = join(dataDir, entry.name, 'userdata', 'userdata.db')
+    if (!existsSync(file)) continue
+    const found = withReadonlyCopy(
+      file,
+      (db) => readRoleStatEntriesFromDb(db).find((item) => item.guid === guid) ?? null,
+      null
+    )
+    if (found) return found.gold
+  }
+  return null
+}
+
 /**
  * 把扫描到的金币同步到 characters；只更新有变化的角色，返回更新条数。
- * 只写 `gold / gold_updated_at / updated_at`，不动 `gold_included`、不动手动刚写过的值之外的内容。
+ * 只写 `gold / gold_updated_at / updated_at`，不动 `gold_included`。
  */
-export function syncCharacterGoldFromGame(db: Db, dataDir: string): number {
-  const entries = readGameGoldEntries(dataDir)
+function applyGoldEntries(db: Db, entries: GameGoldEntry[]): number {
   if (entries.length === 0) return 0
 
   const characters = db
@@ -241,4 +408,15 @@ export function syncCharacterGoldFromGame(db: Db, dataDir: string): number {
     }
   }
   return changed
+}
+
+export function syncCharacterGoldFromGame(db: Db, dataDir: string): number {
+  return applyGoldEntries(db, readGameGoldEntries(dataDir))
+}
+
+/** 仅同步当前在线角色的金币（在线期间定时调用，避免每次全量扫描） */
+export function syncCharacterGoldForGuid(db: Db, dataDir: string, guid: string): number {
+  const gold = readCharacterGoldFromGame(dataDir, guid)
+  if (gold === null) return 0
+  return applyGoldEntries(db, [{ guid, name: '', server: '', gold }])
 }
