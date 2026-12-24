@@ -8,6 +8,7 @@ import type {
   ChatlogDiagnostics,
   ConfigSummary,
   CurrentRoleInfo,
+  DeleteResult,
   EnvReportResult,
   EditLogEntry,
   EditResult,
@@ -136,7 +137,10 @@ const api = {
     recentEdits: (): Promise<EditLogEntry[]> => ipcRenderer.invoke(IPC.LEDGER_RECENT_EDITS),
     /** 人工记一笔；失败原因原样返回给表单显示 */
     createManual: (input: ManualRaidInput): Promise<ManualRaidResult> =>
-      ipcRenderer.invoke(IPC.LEDGER_MANUAL_CREATE, input)
+      ipcRenderer.invoke(IPC.LEDGER_MANUAL_CREATE, input),
+    /** 删除整场账目（含明细与来源，不可撤销） */
+    deleteRaid: (raidId: number): Promise<DeleteResult> =>
+      ipcRenderer.invoke(IPC.LEDGER_DELETE, raidId)
   },
   character: {
     /** 角色档案 + 各自的场次与收支 */
@@ -152,7 +156,10 @@ const api = {
       ipcRenderer.invoke(IPC.CHARACTER_GOLD_SET, { characterId, gold }),
     /** 切换该角色是否计入背包金币合计 */
     setGoldIncluded: (characterId: number, included: boolean): Promise<CharacterGoldResult> =>
-      ipcRenderer.invoke(IPC.CHARACTER_GOLD_INCLUDED_SET, { characterId, included })
+      ipcRenderer.invoke(IPC.CHARACTER_GOLD_INCLUDED_SET, { characterId, included }),
+    /** 删除角色及名下全部账目（不可撤销） */
+    delete: (characterId: number): Promise<DeleteResult> =>
+      ipcRenderer.invoke(IPC.CHARACTER_DELETE, characterId)
   },
   stats: {
     /** 统计总览 + 按副本 / 按角色 / 按月；`from`/`to` 与账本筛选同义 */

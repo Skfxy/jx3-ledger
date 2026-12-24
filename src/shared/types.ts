@@ -535,6 +535,13 @@ export interface ManualRaidInput {
  */
 export type ManualRaidResult = { ok: true; raidId: number } | { ok: false; reason: string }
 
+/** 删除账目 / 删除角色的结果；deletedRaids 仅删除角色时返回连带删除的场次数 */
+export interface DeleteResult {
+  ok: boolean
+  reason?: string
+  deletedRaids?: number
+}
+
 /** 操作记录一条，用于「最近操作」列表与撤销 */
 export interface EditLogEntry {
   id: number

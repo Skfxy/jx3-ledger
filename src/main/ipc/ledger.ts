@@ -4,6 +4,7 @@ import { isRangeReversed } from '@shared/date-range'
 import type {
   CharacterRow,
   CharacterSchoolResult,
+  DeleteResult,
   EditLogEntry,
   EditResult,
   ExportRequest,
@@ -38,6 +39,7 @@ import {
   setCharacterSchool
 } from '@main/services/character-school'
 import { setCharacterGold, setCharacterGoldIncluded } from '@main/services/character-gold'
+import { deleteCharacter, deleteRaid } from '@main/services/ledger-delete'
 import { getMainWindow } from '@main/window'
 
 /**
@@ -298,6 +300,34 @@ export function registerLedgerIpc(): void {
     } catch (error) {
       console.error('[ledger] 读取操作记录失败:', error)
       return []
+    }
+  })
+
+  ipcMain.handle(IPC.LEDGER_DELETE, (_event, raidId: unknown): DeleteResult => {
+    const db = getDatabaseHandle()?.db
+    if (!db) return { ok: false, reason: '数据库还没就绪' }
+    if (!isId(raidId)) return { ok: false, reason: '参数不合法' }
+    try {
+      const result = deleteRaid(db, raidId)
+      if (result.ok) notifyLedgerChanged()
+      return result
+    } catch (error) {
+      console.error('[ledger] 删除账目失败:', error)
+      return { ok: false, reason: '删除账目失败，详情见日志' }
+    }
+  })
+
+  ipcMain.handle(IPC.CHARACTER_DELETE, (_event, characterId: unknown): DeleteResult => {
+    const db = getDatabaseHandle()?.db
+    if (!db) return { ok: false, reason: '数据库还没就绪' }
+    if (!isId(characterId)) return { ok: false, reason: '参数不合法' }
+    try {
+      const result = deleteCharacter(db, characterId)
+      if (result.ok) notifyLedgerChanged()
+      return result
+    } catch (error) {
+      console.error('[character] 删除角色失败:', error)
+      return { ok: false, reason: '删除角色失败，详情见日志' }
     }
   })
 

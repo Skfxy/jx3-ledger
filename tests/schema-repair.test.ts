@@ -51,7 +51,7 @@ describe('历史库 characters 缺列自愈', () => {
       expect(columnNames(db)).toEqual(['id', 'name', 'server', 'created_at', 'updated_at'])
 
       const result = runMigrations(db, loadMigrationsFromDir(MIGRATIONS_DIR))
-      expect(result.appliedCount).toBe(1)
+      expect(result.appliedCount).toBe(2)
       expect(columnNames(db)).toEqual(
         expect.arrayContaining([
           'school',

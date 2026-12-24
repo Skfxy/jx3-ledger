@@ -60,6 +60,8 @@ export const IPC = {
   LEDGER_RECENT_EDITS: 'ledger:recent-edits',
   /** 账本：人工记一笔（E02-S5） */
   LEDGER_MANUAL_CREATE: 'ledger:manual-create',
+  /** 账本：删除整场账目（含明细与来源） */
+  LEDGER_DELETE: 'ledger:delete',
 
   /** 角色：档案 + 各自的场次与收支 */
   CHARACTER_LIST: 'character:list',
@@ -71,6 +73,8 @@ export const IPC = {
   CHARACTER_GOLD_SET: 'character:gold-set',
   /** 角色：切换是否计入背包金币合计 */
   CHARACTER_GOLD_INCLUDED_SET: 'character:gold-included-set',
+  /** 角色：删除角色（名下账目一并删除） */
+  CHARACTER_DELETE: 'character:delete',
   /** 统计：总览 + 按副本 / 按角色 / 按月 */
   STATS_OVERVIEW: 'stats:overview',
 

@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import type { CharacterRow, PendingCharacter } from '@shared/types'
+import { useAppStore } from '@renderer/stores/app'
 import PageShell from '@renderer/components/PageShell.vue'
 import SchoolPickerDialog from '@renderer/components/SchoolPickerDialog.vue'
 import XinfaIcon from '@renderer/components/XinfaIcon.vue'
@@ -22,6 +23,7 @@ import { uiSession } from '@renderer/utils/ui-session'
  */
 
 const router = useRouter()
+const appStore = useAppStore()
 const rows = ref<CharacterRow[]>([])
 const loading = ref(false)
 
@@ -30,6 +32,7 @@ const pending = ref<PendingCharacter[]>([])
 const pickerOpen = ref(false)
 const savingId = ref<number | null>(null)
 const savingGoldId = ref<number | null>(null)
+const deletingId = ref<number | null>(null)
 
 const totals = computed(() => {
   const raidCount = rows.value.reduce((sum, row) => sum + row.raidCount, 0)
@@ -180,8 +183,58 @@ function onPickerDismiss(): void {
   uiSession.skipSchoolPrompt = true
 }
 
+/** 删除角色：名下有账目时明确提示级联删除，不可撤销 */
+async function removeCharacter(row: CharacterRow): Promise<void> {
+  if (deletingId.value !== null) return
+  const onlineGuid = appStore.currentRole?.guid
+  const online = Boolean(
+    onlineGuid &&
+      row.roleDir &&
+      (row.roleDir === onlineGuid || row.roleDir.startsWith(`${onlineGuid}@`))
+  )
+  const lines = [`${row.name} · ${row.server}`, `名下账目：${row.raidCount} 条`]
+  if (row.raidCount > 0) {
+    lines.push(`删除角色会同时删除这 ${row.raidCount} 条账目及明细，删除后无法恢复。`)
+  } else {
+    lines.push('删除后无法恢复。')
+  }
+  if (online) lines.push('该角色当前在线，下次检测到登录时可能重新建立空档案。')
+
+  try {
+    await ElMessageBox.confirm(lines.join('\n'), '删除这个角色？', {
+      type: 'warning',
+      confirmButtonText: '删除',
+      cancelButtonText: '取消',
+      confirmButtonClass: 'el-button--danger'
+    })
+  } catch {
+    return
+  }
+
+  deletingId.value = row.id
+  try {
+    const result = await window.electronAPI.character.delete(row.id)
+    if (!result.ok) {
+      ElMessage.error(result.reason ?? '删除角色失败')
+      return
+    }
+    const deletedRaids = result.deletedRaids ?? row.raidCount
+    ElMessage.success(
+      deletedRaids > 0 ? `已删除角色 ${row.name} 及 ${deletedRaids} 条账目` : `已删除角色 ${row.name}`
+    )
+    pending.value = pending.value.filter((item) => item.id !== row.id)
+    await load()
+  } catch (error) {
+    console.error('[characters] 删除角色失败:', error)
+    ElMessage.error('删除失败，详情见日志')
+  } finally {
+    deletingId.value = null
+  }
+}
+
 /** 点一行去账本，并把筛选条件带过去 */
 function openLedger(row: CharacterRow): void {
+  if (deletingId.value !== null) return
   router.push({ name: 'ledger', query: { character: row.name } })
 }
 
@@ -311,6 +364,20 @@ onUnmounted(() => {
         <template #default="{ row }">
           <div class="last-time">{{ shortTime(row.lastRaidAt) }}</div>
           <div class="last-dungeon">{{ row.lastDungeon || '—' }}</div>
+        </template>
+      </el-table-column>
+      <el-table-column label="操作" width="76" align="center" fixed="right">
+        <template #default="{ row }">
+          <el-button
+            link
+            type="danger"
+            size="small"
+            :loading="deletingId === row.id"
+            data-testid="character-delete"
+            @click.stop="removeCharacter(row)"
+          >
+            删除
+          </el-button>
         </template>
       </el-table-column>
 

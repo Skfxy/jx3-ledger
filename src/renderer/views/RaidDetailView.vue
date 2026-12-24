@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import dayjs from 'dayjs'
 import PageShell from '@renderer/components/PageShell.vue'
 import GoldText from '@renderer/components/GoldText.vue'
@@ -11,6 +12,7 @@ const router = useRouter()
 
 const loading = ref(true)
 const detail = ref<RaidDetailData | null>(null)
+const deleting = ref(false)
 let unsubscribe: (() => void) | null = null
 
 const raidId = computed(() => Number(route.params.id))
@@ -60,6 +62,40 @@ function goBack(): void {
   void router.push('/ledger')
 }
 
+async function askDelete(): Promise<void> {
+  const current = detail.value
+  if (!current || deleting.value) return
+  try {
+    await ElMessageBox.confirm(
+      `${current.character} · ${current.dungeon}\n日期：${timeOf(current.endedAt || current.startedAt)}\n\n删除后无法恢复，自动识别产生的记录也不会再被重新导入。`,
+      '删除这条账目？',
+      {
+        type: 'warning',
+        confirmButtonText: '删除',
+        cancelButtonText: '取消',
+        confirmButtonClass: 'el-button--danger'
+      }
+    )
+  } catch {
+    return
+  }
+  deleting.value = true
+  try {
+    const result = await window.electronAPI.ledger.deleteRaid(current.id)
+    if (!result.ok) {
+      ElMessage.error(result.reason ?? '删除失败')
+      return
+    }
+    ElMessage.success('已删除账目')
+    void router.push('/ledger')
+  } catch (error) {
+    console.error('[raid-detail] 删除账目失败:', error)
+    ElMessage.error('删除失败，详情见日志')
+  } finally {
+    deleting.value = false
+  }
+}
+
 onMounted(() => {
   void load()
   unsubscribe = window.electronAPI.ledger.onChanged(() => {
@@ -81,6 +117,17 @@ onUnmounted(() => {
     <div class="detail">
       <div class="detail-bar">
         <el-button size="small" @click="goBack">返回账本</el-button>
+        <el-button
+          v-if="detail"
+          size="small"
+          type="danger"
+          plain
+          :loading="deleting"
+          data-testid="raid-detail-delete"
+          @click="askDelete"
+        >
+          删除账目
+        </el-button>
       </div>
 
       <p v-if="loading" class="state-note">正在读这一场的详情…</p>

@@ -1,6 +1,7 @@
 import type Database from 'better-sqlite3'
 import type { DungeonRef } from '@main/services/chatlog-parse'
 import { recomputeTotals } from '@main/services/ledger-store'
+import { isRaidTombstoned } from '@main/services/ledger-delete'
 import type { ChatSignal } from '@main/services/chatlog-watcher'
 
 /**
@@ -148,6 +149,13 @@ export class ChatlogLedger {
           }
           if (session.raidId === null) return { action: 'skipped', reason: 'no-raid' }
           if (signal.purchase.gold <= 0) return { action: 'skipped', reason: 'zero-gold' }
+          const db = this.options.getDb()
+          if (!db) return { action: 'skipped', reason: 'no-db' }
+          const alive = db.prepare('SELECT 1 AS hit FROM raids WHERE id = ?').get(session.raidId)
+          if (!alive) {
+            session.raidId = null
+            return { action: 'skipped', reason: 'raid-deleted' }
+          }
           this.insertExpense(session.raidId, signal.purchase, signal.time, signal.characterKey, signal.text)
           return { action: 'updated', raidId: session.raidId, reason: 'tail-expense' }
         }
@@ -272,9 +280,22 @@ export class ChatlogLedger {
     const db = this.options.getDb()
     if (!db) return { action: 'skipped', reason: 'no-db' }
 
+    const hash = contentHashOf(characterKey, atTime)
+    const endedAt = isoOf(atTime)
+    const windowFrom = isoOf(atTime - SETTLE_REUSE_WINDOW_SECONDS)
+    const windowTo = isoOf(atTime + SETTLE_REUSE_WINDOW_SECONDS)
+    // 用户删除过这一场：即使重启回看聊天记录，也不再重建账目/角色
+    if (isRaidTombstoned(db, hash, characterKey, windowFrom, windowTo)) {
+      session.finalizedAt = atTime
+      session.raidId = null
+      session.pendingAt = null
+      session.settleText = null
+      session.purchases = []
+      return { action: 'skipped', reason: 'user-deleted' }
+    }
+
     const character = this.resolveCharacter(characterKey)
     const characterId = upsertCharacter(db, character.name, character.server, characterKey)
-    const hash = contentHashOf(characterKey, atTime)
     const existing = findReusableRaid(db, atTime, hash)
 
     const dungeonName =
@@ -284,7 +305,6 @@ export class ChatlogLedger {
       '未知副本（聊天记录）'
     const difficulty = session.dungeon?.difficulty ?? null
     const startedAt = isoOf(Math.min(session.startedAt, atTime))
-    const endedAt = isoOf(atTime)
     // 结算信号的时刻在收口时会被清空，进账来源的排序要它
     const settleAt = session.pendingAt ?? atTime
 
@@ -395,6 +415,8 @@ export class ChatlogLedger {
   ): void {
     const db = this.options.getDb()
     if (!db) return
+    const raidExists = db.prepare('SELECT 1 AS hit FROM raids WHERE id = ?').get(raidId)
+    if (!raidExists) return
     const name = this.resolveCharacter(characterKey).name
     db.prepare(
       `INSERT INTO raid_accounts (

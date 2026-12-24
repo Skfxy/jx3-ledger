@@ -63,7 +63,8 @@ describe('未配置时开库的闸门', () => {
       '003_raid_totals_lock',
       '004_query_indexes',
       '005_chat_sources',
-      '006_character_gold'
+      '006_character_gold',
+      '007_deleted_raids'
     ])
   })
 })

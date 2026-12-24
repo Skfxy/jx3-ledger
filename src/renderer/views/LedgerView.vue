@@ -2,7 +2,7 @@
 import { computed, h, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import dayjs from 'dayjs'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import type { TableInstance } from 'element-plus'
 import type {
   LedgerRowData,
@@ -154,6 +154,7 @@ const tableRef = ref<TableInstance>()
 const editing = ref<{ id: number; field: 'income' | 'expense' } | null>(null)
 const editValue = ref('')
 const saving = ref(false)
+const deletingId = ref<number | null>(null)
 
 /**
  * 支出明细按场次缓存：展开一次就够，反复折叠不再打主进程。
@@ -469,6 +470,43 @@ const emptyText = computed(() => {
 
 function goSetup(): void {
   void router.push('/setup')
+}
+
+async function askDeleteRaid(row: LedgerRowData): Promise<void> {
+  if (!canEdit.value || deletingId.value !== null) return
+  try {
+    await ElMessageBox.confirm(
+      `${row.character} · ${row.dungeon}\n日期：${dateOf(row)} ${timeOf(row)} · 净额：${row.net.toLocaleString('zh-CN')} 金\n\n删除后无法恢复，自动识别产生的记录也不会再被重新导入。`,
+      '删除这条账目？',
+      {
+        type: 'warning',
+        confirmButtonText: '删除',
+        cancelButtonText: '取消',
+        confirmButtonClass: 'el-button--danger'
+      }
+    )
+  } catch {
+    return
+  }
+  deletingId.value = row.id
+  try {
+    const res = await window.electronAPI.ledger.deleteRaid(row.id)
+    if (!res.ok) {
+      ElMessage.error(res.reason ?? '删除失败')
+      return
+    }
+    if (editing.value?.id === row.id) cancelEdit()
+    const next = { ...expenses.value }
+    delete next[row.id]
+    expenses.value = next
+    ElMessage.success('已删除账目')
+    await load()
+  } catch (error) {
+    console.error('[ledger] 删除账目失败:', error)
+    ElMessage.error('删除失败，详情见日志')
+  } finally {
+    deletingId.value = null
+  }
 }
 
 function goRaidDetail(row: LedgerRowData): void {
@@ -787,9 +825,20 @@ function goRaidDetail(row: LedgerRowData): void {
               </template>
             </el-table-column>
 
-            <el-table-column label="详情" width="62" align="center">
+            <el-table-column label="操作" width="112" align="center">
               <template #default="{ row }">
                 <el-button link type="primary" size="small" @click="goRaidDetail(row)">查看</el-button>
+                <el-button
+                  v-if="canEdit"
+                  link
+                  type="danger"
+                  size="small"
+                  :loading="deletingId === row.id"
+                  data-testid="raid-delete"
+                  @click.stop="askDeleteRaid(row)"
+                >
+                  删除
+                </el-button>
               </template>
             </el-table-column>
           </el-table>
