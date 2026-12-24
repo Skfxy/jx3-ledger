@@ -217,15 +217,18 @@ describe('syncSchoolsFromPresence', () => {
     expect(row.school).toBe('焚影圣诀')
   })
 
-  it('双心法门派但没有战斗日志 → 不写（DUAL_NO_JCL）', () => {
+  it('双心法门派但没有战斗日志 → 心法留空，只写入门派提示（DUAL_NO_JCL）', () => {
     const { db } = makeDb()
     const dataDir = makeDataDir()
     seedCharacter(db, { name: '陆瑾叶', guid: '432345564260373491' })
     writePresenceDb(dataDir, [{ guid: '432345564260373491', name: '陆瑾叶·梦江南', force: 10 }])
 
-    expect(syncSchoolsFromPresence(db, dataDir)).toBe(0)
-    const row = db.prepare('SELECT school FROM characters').get() as { school: string | null }
-    expect(row.school).toBeNull()
+    expect(syncSchoolsFromPresence(db, dataDir)).toBe(1)
+    const row = db.prepare('SELECT school, school_hint FROM characters').get() as {
+      school: string | null
+      school_hint: string | null
+    }
+    expect(row).toEqual({ school: null, school_hint: '明教' })
   })
 
   it('未知 force 不写（UNKNOWN_FORCE）', () => {
@@ -252,15 +255,16 @@ describe('syncSchoolsFromPresence', () => {
       { guid: '333', name: '素霏·梦江南', force: 23 }
     ])
 
-    expect(syncSchoolsFromPresence(db, dataDir)).toBe(0)
-    const rows = db.prepare('SELECT id, school, school_confirmed FROM characters ORDER BY id').all() as Array<{
+    expect(syncSchoolsFromPresence(db, dataDir)).toBe(1)
+    const rows = db.prepare('SELECT id, school, school_confirmed, school_hint FROM characters ORDER BY id').all() as Array<{
       id: number
       school: string
       school_confirmed: number
+      school_hint: string | null
     }>
     expect(rows).toEqual([
-      { id: confirmed, school: '孤锋诀', school_confirmed: 1 },
-      { id: valued, school: '手动填的', school_confirmed: 0 }
+      { id: confirmed, school: '孤锋诀', school_confirmed: 1, school_hint: null },
+      { id: valued, school: '手动填的', school_confirmed: 0, school_hint: '霸刀' }
     ])
   })
 
@@ -358,6 +362,34 @@ describe('syncCurrentRoleCharacter', () => {
     const confirmedRow = db.prepare('SELECT school FROM characters WHERE id = ?').get(confirmed) as { school: string }
     expect(autoRow.school).toBe('明尊琉璃体')
     expect(confirmedRow.school).toBe('焚影圣诀')
+  })
+
+  it('双心法角色登录时没有战斗日志：心法留空，但写入门派提示供预填图标', () => {
+    const { db } = makeDb()
+    const dataDir = makeDataDir()
+    const guid = '432345564260373491'
+    writePresenceDb(dataDir, [{ guid, name: '陆瑾叶·梦江南', force: 10 }])
+
+    const result = syncCurrentRoleCharacter(db, dataDir, {
+      guid,
+      name: '陆瑾叶',
+      server: '梦江南',
+      school: null
+    })
+
+    expect(result).toMatchObject({
+      created: true,
+      schoolChanged: false,
+      schoolHintChanged: true,
+      school: null,
+      schoolHint: '明教'
+    })
+    const row = db.prepare('SELECT school, school_hint, school_confirmed FROM characters').get() as {
+      school: string | null
+      school_hint: string | null
+      school_confirmed: number
+    }
+    expect(row).toEqual({ school: null, school_hint: '明教', school_confirmed: 0 })
   })
 })
 

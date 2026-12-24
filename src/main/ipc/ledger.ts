@@ -12,7 +12,6 @@ import type {
   LedgerRowData,
   LedgerSummary,
   ManualRaidResult,
-  PendingCharacter,
   RaidDetailData,
   RaidDetailRow,
   RaidExpenses,
@@ -34,10 +33,7 @@ import {
 } from '@main/services/ledger-edit'
 import { refreshTraySummary } from '@main/services/tray'
 import { exportLedger } from '@main/services/export-ledger'
-import {
-  listUnconfirmedCharacters,
-  setCharacterSchool
-} from '@main/services/character-school'
+import { setCharacterSchool } from '@main/services/character-school'
 import { setCharacterGold, setCharacterGoldIncluded } from '@main/services/character-gold'
 import { deleteCharacter, deleteRaid } from '@main/services/ledger-delete'
 import { getMainWindow } from '@main/window'
@@ -67,17 +63,6 @@ export function registerLedgerIpc(): void {
       return queryCharacters(db)
     } catch (error) {
       console.error('[character] 读取角色失败:', error)
-      return []
-    }
-  })
-
-  ipcMain.handle(IPC.CHARACTER_SCHOOL_PENDING, (): PendingCharacter[] => {
-    const db = getDatabaseHandle()?.db
-    if (!db) return []
-    try {
-      return listUnconfirmedCharacters(db)
-    } catch (error) {
-      console.error('[character] 读待确认心法失败:', error)
       return []
     }
   })

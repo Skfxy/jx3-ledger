@@ -4,11 +4,7 @@ import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { connectDatabase } from '@main/database/connect'
 import type { DatabaseHandle } from '@main/database/connect'
-import {
-  inferSchoolFor,
-  listUnconfirmedCharacters,
-  setCharacterSchool
-} from '@main/services/character-school'
+import { inferSchoolFor, setCharacterSchool } from '@main/services/character-school'
 import { queryCharacters } from '@main/services/ledger-query'
 import { createManualRaid } from '@main/services/ledger-store'
 import { composeManualStartedAt } from '@shared/manual-raid'
@@ -92,20 +88,8 @@ describe('shared 心法表', () => {
   })
 })
 
-describe('listUnconfirmedCharacters', () => {
-  it('只返回 school_confirmed = 0 的角色，有值但没确认也算', () => {
-    const { db } = makeDb()
-    const blank = seedCharacter(db, '', 0, '素霏')
-    const valued = seedCharacter(db, '北傲诀', 0, '柳风骨')
-    seedCharacter(db, '山居剑意', 1, '燕小楼')
-
-    const pending = listUnconfirmedCharacters(db)
-    expect(pending.map((item) => item.id).sort()).toEqual([blank, valued].sort())
-  })
-})
-
 describe('setCharacterSchool', () => {
-  it('写入心法同时置为已确认，该角色不再出现在待确认里', () => {
+  it('写入心法同时置为已确认', () => {
     const { db } = makeDb()
     const id = seedCharacter(db)
 
@@ -117,7 +101,6 @@ describe('setCharacterSchool', () => {
     }
     expect(row.school).toBe('北傲诀')
     expect(row.school_confirmed).toBe(1)
-    expect(listUnconfirmedCharacters(db)).toHaveLength(0)
   })
 
   it('表外心法拒绝写入，原值不动', () => {

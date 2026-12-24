@@ -1,6 +1,6 @@
 import type Database from 'better-sqlite3'
 import { isKnownXinfa, schoolOfXinfaName } from '@shared/xinfa'
-import type { CharacterSchoolResult, PendingCharacter } from '@shared/types'
+import type { CharacterSchoolResult } from '@shared/types'
 
 type Db = Database.Database
 
@@ -16,17 +16,6 @@ type Db = Database.Database
  *   - 1：人选的，任何推断路径都不得覆盖
  */
 
-/** 还没确认过心法的角色。空 school 的和"有值但没确认"的都算——后者同样不可信 */
-export function listUnconfirmedCharacters(db: Db): PendingCharacter[] {
-  return db
-    .prepare(
-      `SELECT id, name, COALESCE(server, '') AS server
-         FROM characters
-        WHERE school_confirmed = 0
-        ORDER BY name ASC`
-    )
-    .all() as PendingCharacter[]
-}
 
 /**
  * 写入心法并置为已确认。

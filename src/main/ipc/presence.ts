@@ -64,7 +64,12 @@ export function startPresenceWatcher(dataDir: string): void {
             const synced = syncCurrentRoleCharacter(db, dataDir, role)
             if (synced) {
               if (!role.school && synced.school) role = { ...role, school: synced.school }
-              if (synced.created || synced.schoolChanged) notifyLedgerChanged()
+              if (!role.schoolHint && synced.schoolHint) {
+                role = { ...role, schoolHint: synced.schoolHint }
+              }
+              if (synced.created || synced.schoolChanged || synced.schoolHintChanged) {
+                notifyLedgerChanged()
+              }
             }
             // 茗伊角色统计若提供金币字段就顺带同步；探测不到则保留手动值
             if (syncCharacterGoldFromGame(db, dataDir) > 0) notifyLedgerChanged()

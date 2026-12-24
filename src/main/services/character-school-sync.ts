@@ -1,6 +1,6 @@
 import { statSync } from 'node:fs'
 import type Database from 'better-sqlite3'
-import { isKnownXinfa } from '@shared/xinfa'
+import { isKnownXinfa, schoolOfForce, schoolOfXinfaName } from '@shared/xinfa'
 import { plainName, presenceDbPath, readPresence } from '@main/services/character-presence'
 import {
   inferXinfaFromForce,
@@ -33,6 +33,11 @@ export function inferXinfaForPresence(dataDir: string, row: { guid: string; forc
   return readXinfaFromCombatLog(dataDir, row.guid)
 }
 
+/** 给一条在场记录推门派名（force 只到门派，不猜心法）；不认识返回 null */
+export function inferSchoolHintForPresence(row: { force: number }): string | null {
+  return schoolOfForce(row.force)
+}
+
 /**
  * 把 `dungeon_stat.v3.db` 里能确定的心法预填到 `characters.school`。
  *
@@ -53,20 +58,28 @@ export function syncSchoolsFromPresence(db: Db, dataDir: string): number {
   const byNameServer = db.prepare(
     'SELECT id FROM characters WHERE name = ? AND server = ? AND school_confirmed = 0'
   )
-  const byId = db.prepare('SELECT school, school_confirmed FROM characters WHERE id = ?')
+  const byId = db.prepare('SELECT school, school_confirmed, school_hint FROM characters WHERE id = ?')
   // 只允许改未确认、且当前为空或仍是自动推断出的合法心法；导入/手填的未知值一律不动
   const update = db.prepare(
     `UPDATE characters SET school = ?, updated_at = ?
       WHERE id = ? AND school_confirmed = 0
         AND (school IS NULL OR school = '' OR school = ?)`
   )
+  // 门派提示只用于预填图标，不参与心法统计；随在场 force 更新
+  const updateHint = db.prepare(
+    `UPDATE characters SET school_hint = ?, updated_at = ?
+      WHERE id = ? AND school_confirmed = 0
+        AND (school_hint IS NULL OR school_hint <> ?)`
+  )
   const now = new Date().toISOString()
   let changed = 0
 
   for (const row of rows) {
     if (!row.guid) continue
-    const xinfa = inferXinfaForPresence(dataDir, row)
-    if (!xinfa || !isKnownXinfa(xinfa)) continue
+    const xinfaRaw = inferXinfaForPresence(dataDir, row)
+    const xinfa = xinfaRaw && isKnownXinfa(xinfaRaw) ? xinfaRaw : null
+    const schoolHint = inferSchoolHintForPresence(row)
+    if (!xinfa && !schoolHint) continue
 
     const hits = [
       ...byRoleDir.all(`${row.guid}@%`),
@@ -76,13 +89,20 @@ export function syncSchoolsFromPresence(db: Db, dataDir: string): number {
     for (const hit of hits) {
       if (seen.has(hit.id)) continue
       seen.add(hit.id)
-      const current = byId.get(hit.id) as { school: string | null; school_confirmed: number } | undefined
+      const current = byId.get(hit.id) as
+        | { school: string | null; school_confirmed: number; school_hint: string | null }
+        | undefined
       if (!current || current.school_confirmed !== 0) continue
-      // 已有值且不在心法白名单里（历史导入/手写）不覆盖；已确认的同理不改
-      if (current.school && !isKnownXinfa(current.school)) continue
-      if (current.school === xinfa) continue
-      const info = update.run(xinfa, now, hit.id, current.school)
-      if (info.changes > 0) changed += 1
+      let roleChanged = false
+      if (schoolHint && current.school_hint !== schoolHint) {
+        const hintInfo = updateHint.run(schoolHint, now, hit.id, schoolHint)
+        if (hintInfo.changes > 0) roleChanged = true
+      }
+      if (xinfa && (!current.school || isKnownXinfa(current.school)) && current.school !== xinfa) {
+        const info = update.run(xinfa, now, hit.id, current.school)
+        if (info.changes > 0) roleChanged = true
+      }
+      if (roleChanged) changed += 1
     }
   }
   return changed
@@ -99,14 +119,17 @@ export interface CurrentRoleCharacterSyncResult {
   id: number
   created: boolean
   schoolChanged: boolean
+  schoolHintChanged: boolean
   school: string | null
+  schoolHint: string | null
 }
 
 /**
  * 当前登录角色同步：把监听到的角色追加进 characters，并顺手适配心法。
  *
- * - 新角色自动建档（school_confirmed 保持 0，仍需人确认一次）；
+ * - 新角色自动建档（school_confirmed 保持 0，等用户手动改过才算确认）；
  * - 已有角色只在未确认、且原值为空/自动推断值时更新心法——切心法后自动适配，已确认的不动；
+ * - 双心法只识别到门派时，额外写入 school_hint 供界面预填门派图标；
  * - 返回结果供调用方决定是否通知界面刷新。
  */
 export function syncCurrentRoleCharacter(
@@ -144,21 +167,39 @@ export function syncCurrentRoleCharacter(
     created = true
   }
 
+  const dbFile = presenceDbPath(dataDir)
+  const rows = dbFile ? readPresence(dbFile) : []
+  const row = role.guid ? rows.find((item) => item.guid === role.guid) : undefined
+
   let xinfa = role.school && isKnownXinfa(role.school) ? role.school : null
   if (!xinfa && role.guid) {
-    const dbFile = presenceDbPath(dataDir)
-    const rows = dbFile ? readPresence(dbFile) : []
-    const row = rows.find((item) => item.guid === role.guid)
     xinfa = row
       ? inferXinfaForPresence(dataDir, row)
       : readXinfaFromCombatLog(dataDir, role.guid)
     if (xinfa && !isKnownXinfa(xinfa)) xinfa = null
   }
+  // 双心法只到门派时也记下门派名，供界面预填门派图标；不影响 school 权威列
+  const schoolHint =
+    (row ? inferSchoolHintForPresence(row) : null) ?? (xinfa ? schoolOfXinfaName(xinfa) : null)
 
   const current = db
-    .prepare('SELECT school, school_confirmed FROM characters WHERE id = ?')
-    .get(id) as { school: string | null; school_confirmed: number } | undefined
+    .prepare('SELECT school, school_confirmed, school_hint FROM characters WHERE id = ?')
+    .get(id) as
+    | { school: string | null; school_confirmed: number; school_hint: string | null }
+    | undefined
   if (!current) return null
+
+  let schoolHintChanged = false
+  if (schoolHint && current.school_hint !== schoolHint) {
+    const info = db
+      .prepare(
+        `UPDATE characters SET school_hint = ?, updated_at = ?
+          WHERE id = ? AND school_confirmed = 0
+            AND (school_hint IS NULL OR school_hint <> ?)`
+      )
+      .run(schoolHint, now, id, schoolHint)
+    schoolHintChanged = info.changes > 0
+  }
 
   let schoolChanged = false
   if (
@@ -181,7 +222,9 @@ export function syncCurrentRoleCharacter(
     id,
     created,
     schoolChanged,
-    school: xinfa ?? current.school ?? null
+    schoolHintChanged,
+    school: xinfa ?? current.school ?? null,
+    schoolHint: schoolHint ?? current.school_hint ?? null
   }
 }
 

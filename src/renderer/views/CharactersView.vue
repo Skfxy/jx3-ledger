@@ -2,24 +2,20 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import type { CharacterRow, PendingCharacter } from '@shared/types'
+import type { CharacterRow } from '@shared/types'
 import { useAppStore } from '@renderer/stores/app'
 import PageShell from '@renderer/components/PageShell.vue'
-import SchoolPickerDialog from '@renderer/components/SchoolPickerDialog.vue'
 import XinfaIcon from '@renderer/components/XinfaIcon.vue'
 import XinfaLabel from '@renderer/components/XinfaLabel.vue'
 import { XINFA_OPTIONS } from '@renderer/utils/xinfa-icons'
-import { uiSession } from '@renderer/utils/ui-session'
+import { schoolIconUrl } from '@renderer/utils/school-icons'
 
 /**
  * 角色页。
  *
  * 只回答一件事：我这些角色，各打了多少场、赚了多少。
- * 心法来自 `characters.school`，E02-S6 起在心法列就地可改，改完写回
- * `characters` 一处，账本与统计跟着变（它们都是 JOIN 这一列）。
- *
- * 心法按门派的下拉选项只有 30 条，但一个角色的心法属于"确认一次管很久"的信息，
- * 所以没确认过的角色会在这里被问一次，而不是每打一场问一次。
+ * 心法来自 `characters.school`：识别到登录角色时自动预填，不对可在心法列
+ * 就地改，改完写回 `characters` 一处并标记已确认，之后不再被自动推断覆盖。
  */
 
 const router = useRouter()
@@ -27,9 +23,6 @@ const appStore = useAppStore()
 const rows = ref<CharacterRow[]>([])
 const loading = ref(false)
 
-/** 待确认心法的角色；本会话点过「稍后再说」就不再自动弹 */
-const pending = ref<PendingCharacter[]>([])
-const pickerOpen = ref(false)
 const savingId = ref<number | null>(null)
 const savingGoldId = ref<number | null>(null)
 const deletingId = ref<number | null>(null)
@@ -86,19 +79,7 @@ async function load(): Promise<void> {
   }
 }
 
-/** 拉一次待确认心法的角色；有就弹，本会话跳过过就不再弹 */
-async function loadPending(): Promise<void> {
-  if (uiSession.skipSchoolPrompt) return
-  try {
-    pending.value = await window.electronAPI.character.listPendingSchool()
-  } catch (error) {
-    console.error('[characters] 读待确认心法失败', error)
-    return
-  }
-  if (pending.value.length > 0) pickerOpen.value = true
-}
-
-/** 在表格里直接改心法：改完即确认，不再追问 */
+/** 在表格里直接改心法：改完即确认，后续自动识别不再覆盖 */
 async function changeSchool(row: CharacterRow, school: string): Promise<void> {
   if (!school || savingId.value !== null) return
   savingId.value = row.id
@@ -111,7 +92,6 @@ async function changeSchool(row: CharacterRow, school: string): Promise<void> {
       return
     }
     await load()
-    pending.value = pending.value.filter((item) => item.id !== row.id)
     ElMessage.success(`${row.name} 的心法记为${school}`)
   } catch (error) {
     console.error('[characters] 写心法失败', error)
@@ -172,17 +152,6 @@ async function changeGoldIncluded(row: CharacterRow, included: boolean): Promise
   }
 }
 
-/** 弹框里存好一个角色，把待确认列表同步掉 */
-async function onPickerSaved(characterId: number): Promise<void> {
-  pending.value = pending.value.filter((item) => item.id !== characterId)
-  await load()
-}
-
-/** 点「稍后再说」：本次运行不再自动弹，但「未确认」标记留着 */
-function onPickerDismiss(): void {
-  uiSession.skipSchoolPrompt = true
-}
-
 /** 删除角色：名下有账目时明确提示级联删除，不可撤销 */
 async function removeCharacter(row: CharacterRow): Promise<void> {
   if (deletingId.value !== null) return
@@ -222,7 +191,6 @@ async function removeCharacter(row: CharacterRow): Promise<void> {
     ElMessage.success(
       deletedRaids > 0 ? `已删除角色 ${row.name} 及 ${deletedRaids} 条账目` : `已删除角色 ${row.name}`
     )
-    pending.value = pending.value.filter((item) => item.id !== row.id)
     await load()
   } catch (error) {
     console.error('[characters] 删除角色失败:', error)
@@ -242,7 +210,6 @@ let unsubscribe: (() => void) | null = null
 
 onMounted(() => {
   void load()
-  void loadPending()
   unsubscribe = window.electronAPI.ledger.onChanged(() => void load())
 })
 
@@ -255,7 +222,7 @@ onUnmounted(() => {
 <template>
   <PageShell
     title="角色"
-    description="每个角色打了多少场、赚了多少。点一行可直接跳到账本，并按这个角色筛好。"
+    description="每个角色打了多少场、赚了多少。心法会在识别到登录角色后自动填充，不对可直接在下拉框修改；点一行可跳到账本。"
   >
     <div class="stat-row">
       <div class="stat-card">
@@ -294,7 +261,7 @@ onUnmounted(() => {
         <template #default="{ row }">
           <el-select
             :model-value="row.school || ''"
-            placeholder="未识别"
+            :placeholder="row.schoolHint ? '心法待识别' : '未识别'"
             size="small"
             class="school-select"
             :loading="savingId === row.id"
@@ -305,6 +272,13 @@ onUnmounted(() => {
           >
             <template #prefix>
               <XinfaIcon v-if="row.school" :name="row.school" />
+              <img
+                v-else-if="schoolIconUrl(row.schoolHint)"
+                class="school-hint-icon"
+                :src="schoolIconUrl(row.schoolHint) ?? undefined"
+                :alt="row.schoolHint"
+                :title="`${row.schoolHint} · 心法待识别`"
+              />
             </template>
             <el-option-group v-for="group in schoolGroups" :key="group.school" :label="group.school">
               <el-option v-for="name in group.names" :key="name" :label="name" :value="name">
@@ -388,13 +362,6 @@ onUnmounted(() => {
         />
       </template>
     </el-table>
-
-    <SchoolPickerDialog
-      v-model="pickerOpen"
-      :characters="pending"
-      @saved="onPickerSaved"
-      @dismiss="onPickerDismiss"
-    />
   </PageShell>
 </template>
 
@@ -466,6 +433,15 @@ onUnmounted(() => {
 .school-select :deep(.el-select__wrapper.is-focused) {
   box-shadow: 0 0 0 1px var(--el-border-color) inset;
   padding-left: 8px;
+}
+
+.school-hint-icon {
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+  vertical-align: middle;
+  opacity: 0.72;
 }
 
 .gold-input {

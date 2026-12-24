@@ -318,6 +318,7 @@ export function queryCharacters(db: Db): CharacterRow[] {
               c.name AS name,
               c.server AS server,
               COALESCE(c.school, '') AS school,
+              COALESCE(c.school_hint, '') AS schoolHint,
               c.school_confirmed AS schoolConfirmed,
               COALESCE(c.role_dir, '') AS roleDir,
               COALESCE(c.gold, 0) AS gold,

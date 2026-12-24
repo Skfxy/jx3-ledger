@@ -3,7 +3,8 @@ import { pickCurrentRoleEvidence, scanRoleEvidence } from '@main/services/curren
 import type { RoleEvidence } from '@main/services/current-role'
 import { pickCurrent, presenceDbPath, readPresence, DEFAULT_IDLE_MS, plainName } from '@main/services/character-presence'
 import type { PresenceRow } from '@main/services/character-presence'
-import { inferXinfaForPresence } from '@main/services/character-school-sync'
+import { inferSchoolHintForPresence, inferXinfaForPresence } from '@main/services/character-school-sync'
+import { schoolOfXinfaName } from '@shared/xinfa'
 import { logError } from '@main/services/logger'
 import type { CurrentRoleInfo } from '@shared/types'
 
@@ -44,6 +45,7 @@ function sameRole(a: CurrentRoleInfo | null, b: CurrentRoleInfo | null): boolean
     a.name === b.name &&
     a.server === b.server &&
     a.school === b.school &&
+    a.schoolHint === b.schoolHint &&
     a.inDungeon === b.inDungeon &&
     a.dungeonIds.join(',') === b.dungeonIds.join(',')
   )
@@ -95,9 +97,12 @@ function enrichFromPresence(
   const row = rows.find((item) => item.guid === base.guid)
   const dungeonIds = row?.dungeonIds ?? []
   let school: string | null = null
+  let schoolHint: string | null = null
   try {
     // 先 force（单心法门派直接定），双心法门派回退到该角色最新战斗日志
     school = inferXinfaForPresence(dataDir, { guid: base.guid, force: row?.force ?? -1 })
+    schoolHint = row ? inferSchoolHintForPresence(row) : null
+    if (!schoolHint && school) schoolHint = schoolOfXinfaName(school) || null
   } catch {
     school = null
   }
@@ -106,6 +111,7 @@ function enrichFromPresence(
     name: row && base.source === 'presence' ? plainName(row) || base.name : base.name,
     server: base.server || row?.server || '未知',
     school,
+    schoolHint,
     inDungeon: dungeonIds.length > 0,
     dungeonIds,
     source: base.source,

@@ -183,6 +183,8 @@ export interface CurrentRoleInfo {
   server: string
   /** 心法名；没有在场数据时为 null */
   school: string | null
+  /** 仅识别到门派、尚未定具体心法时的门派名（如「明教」），用于预填门派图标 */
+  schoolHint: string | null
   /** 是否在副本内 */
   inDungeon: boolean
   dungeonIds: number[]
@@ -560,6 +562,8 @@ export interface CharacterRow {
   server: string
   /** 心法；未识别为空串 */
   school: string
+  /** 仅识别到门派时的门派名；用于预填门派图标 */
+  schoolHint: string
   /** 心法是否用户确认过 */
   schoolConfirmed: boolean
   /** MY#DATA 下的角色目录，用来和文件绑定 */
@@ -580,12 +584,6 @@ export interface CharacterRow {
   lastDungeon: string
 }
 
-/** 心法还没确认过的角色（角色页弹选择用） */
-export interface PendingCharacter {
-  id: number
-  name: string
-  server: string
-}
 
 /** 写心法的结果；失败时 `reason` 直接给界面显示 */
 /** 角色心法自动识别结果 */

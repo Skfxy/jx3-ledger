@@ -19,14 +19,17 @@ const MOVE_THRESHOLD = 4
 
 const appStore = useAppStore()
 
-/** 检测到角色且能识别门派后，球体内换成对应的白色矢量门派图标 */
-const schoolIcon = computed(() => schoolIconUrl(appStore.currentRole?.school))
+/** 检测到具体心法用它对应的门派图标；双心法只识别到门派时用 schoolHint 预填门派图标 */
+const schoolIcon = computed(() =>
+  schoolIconUrl(appStore.currentRole?.school || appStore.currentRole?.schoolHint)
+)
 
 /** 悬浮球窗口没有侧栏，悬停提示与窗口标题带上当前角色 */
 const roleSummary = computed(() => {
   const role = appStore.currentRole
   if (!role) return '当前未检测到在线角色'
-  return `当前角色：${role.name}·${role.server}${role.school ? ` · ${role.school}` : ''}`
+  const schoolText = role.school || role.schoolHint
+  return `当前角色：${role.name}·${role.server}${schoolText ? ` · ${schoolText}` : ''}`
 })
 
 const ballTitle = computed(
