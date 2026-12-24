@@ -38,14 +38,8 @@ export const IPC = {
   LEDGER_SUMMARY: 'ledger:summary',
   /** 账本：数据发生变化（主进程 → 渲染进程，导入或补偿完成后推） */
   LEDGER_CHANGED: 'ledger:changed',
-  /** 账本：自动识别成功新建一条账册（主进程 → 主窗口应用内提示） */
-  LEDGER_AUTO_RECORDED: 'ledger:auto-recorded',
-  /** 账本：自动识别成功，通知置顶提示条显示文字（主进程 → 提示条窗口） */
-  LEDGER_AUTO_RECORDED_TOAST: 'ledger:auto-recorded-toast',
   /** 账本：自动识别成功，通知主窗口播放提示音（主进程 → 渲染进程） */
   LEDGER_PLAY_NOTIFY_SOUND: 'ledger:play-notify-sound',
-  /** 置顶提示条：点击后打开对应场次详情 */
-  NOTIFY_TOAST_OPEN_RAID: 'notify-toast:open-raid',
   /** 账本：一场副本的明细（掉落 + 收支），拆分对话框用 */
   LEDGER_RAID_DETAILS: 'ledger:raid-details',
   /** 账本：场次详情页（标题 + 指标 + 收支 + 聊天来源时间线） */

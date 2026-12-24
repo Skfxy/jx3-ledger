@@ -2,7 +2,6 @@ import { contextBridge, ipcRenderer } from 'electron'
 import { IPC } from '@shared/ipc-channels'
 import type {
   AppInfo,
-  AutoRecordedPayload,
   CharacterGoldResult,
   CharacterRow,
   CharacterSchoolResult,
@@ -46,14 +45,6 @@ let pendingNotifySound = false
 ipcRenderer.on(IPC.LEDGER_PLAY_NOTIFY_SOUND, () => {
   if (notifySoundHandler) notifySoundHandler()
   else pendingNotifySound = true
-})
-
-// 提示条窗口刚创建时路由组件可能还没挂载，同样缓存最后一次载荷
-let toastHandler: ((payload: AutoRecordedPayload) => void) | null = null
-let pendingToastPayload: AutoRecordedPayload | null = null
-ipcRenderer.on(IPC.LEDGER_AUTO_RECORDED_TOAST, (_event, payload: AutoRecordedPayload) => {
-  if (toastHandler) toastHandler(payload)
-  else pendingToastPayload = payload
 })
 
 const api = {
@@ -108,14 +99,6 @@ const api = {
       ipcRenderer.on(IPC.LEDGER_CHANGED, listener)
       return () => {
         ipcRenderer.removeListener(IPC.LEDGER_CHANGED, listener)
-      }
-    },
-    /** 订阅"自动识别并新建账本成功"提示；返回取消订阅函数 */
-    onAutoRecorded: (handler: (payload: AutoRecordedPayload) => void): (() => void) => {
-      const listener = (_event: unknown, payload: AutoRecordedPayload): void => handler(payload)
-      ipcRenderer.on(IPC.LEDGER_AUTO_RECORDED, listener)
-      return () => {
-        ipcRenderer.removeListener(IPC.LEDGER_AUTO_RECORDED, listener)
       }
     },
     /** 订阅"记账成功提示音"；返回取消订阅函数 */
@@ -217,24 +200,6 @@ const api = {
     click: (): void => ipcRenderer.send(IPC.FLOATBALL_CLICK),
     /** 右键菜单 */
     openMenu: (): void => ipcRenderer.send(IPC.FLOATBALL_MENU)
-  },
-  notifyToast: {
-    /** 订阅置顶提示条内容；返回取消订阅函数 */
-    onShow: (handler: (payload: AutoRecordedPayload) => void): (() => void) => {
-      toastHandler = handler
-      if (pendingToastPayload) {
-        const payload = pendingToastPayload
-        pendingToastPayload = null
-        queueMicrotask(() => handler(payload))
-      }
-      return () => {
-        if (toastHandler === handler) toastHandler = null
-      }
-    },
-    /** 点击提示条：打开对应场次详情 */
-    openRaid: (raidId: number): void => {
-      ipcRenderer.send(IPC.NOTIFY_TOAST_OPEN_RAID, raidId)
-    }
   },
   nav: {
     /**

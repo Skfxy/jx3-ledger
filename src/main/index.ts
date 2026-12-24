@@ -32,7 +32,6 @@ import {
   resolveDataLocation
 } from '@main/services/data-location'
 import { createTray, destroyTray, notifyGameStarted, refreshTraySummary } from '@main/services/tray'
-import { destroyNotifyToast } from '@main/services/notify-toast'
 
 // userData 目录必须显式钉死：dev 模式下 app.getName() 是 "Electron"，
 // 打包后才是产品名，不钉就会出现「同一个用户两套账本库」。
@@ -233,7 +232,6 @@ app.on('will-quit', () => {
   flushFloatBall()
   stopGamePolling()
   stopPresenceWatcher()
-  destroyNotifyToast()
   destroyTray()
   chatlogIngest?.stop()
   chatlogIngest = null

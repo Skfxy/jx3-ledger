@@ -1,9 +1,8 @@
 import { app, ipcMain } from 'electron'
 import { IPC } from '@shared/ipc-channels'
 import type { FloatBallState } from '@shared/types'
-import { getMainWindow, showMainWindow } from '@main/window'
+import { getMainWindow } from '@main/window'
 import { readFloatBall } from '@main/services/app-config'
-import { dismissNotifyToast } from '@main/services/notify-toast'
 import {
   createFloatBall,
   dragFloatBallTo,
@@ -55,22 +54,6 @@ export function registerWindowIpc(): void {
 
   ipcMain.on(IPC.FLOATBALL_MENU, () => {
     popupFloatBallMenu()
-  })
-
-  // 点击自动记账置顶提示条：收起提示并打开对应场次详情
-  ipcMain.on(IPC.NOTIFY_TOAST_OPEN_RAID, (_event, raidId: unknown) => {
-    dismissNotifyToast()
-    const id = Number(raidId)
-    if (!Number.isFinite(id)) return
-    const win = showMainWindow()
-    const path = `/raid/${Math.trunc(id)}`
-    if (win.webContents.isLoading()) {
-      win.webContents.once('did-finish-load', () => {
-        win.webContents.send(IPC.NAV_GO, path)
-      })
-      return
-    }
-    win.webContents.send(IPC.NAV_GO, path)
   })
 }
 
