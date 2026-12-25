@@ -1,12 +1,14 @@
-import { accessSync, constants, readdirSync, statSync } from 'node:fs'
+import { accessSync, constants, existsSync, readdirSync, statSync } from 'node:fs'
 import type { Dirent } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
-import { GKP_CURRENT_FILE, GKP_SUBDIR, MY_DATA_DIR_NAME } from '@shared/constants'
+import { CHAT_LOG_SUBDIR, MY_DATA_DIR_NAME, ROLE_INFO_FILE } from '@shared/constants'
 import type { CheckLevel, GameDirCheck, GameDirCheckId, GameDirInspection } from '@shared/types'
-import { parseGkpFile } from '@main/services/gkp-parse'
 
 /**
- * 游戏目录检查器：定位 MY#DATA + 五项校验。
+ * 游戏目录检查器：定位 MY#DATA + 四项校验。
+ *
+ * 只确认目录结构、茗伊角色数据目录与非只读挂载；当前记账依赖角色目录下的
+ * 聊天记录库与角色基础信息，不再依赖旧版金团归档。
  *
  * 三条铁律（违反即返工，见 AGENTS.md）：
  * - 只读：这里只有 stat / readdir / read / access(W_OK)，绝不写、不改名、不删除
@@ -16,7 +18,7 @@ import { parseGkpFile } from '@main/services/gkp-parse'
  * 纯 node 模块，不依赖 electron，假目录树即可单测。
  */
 
-const GKP_SEGMENTS = GKP_SUBDIR.split('/')
+const CHAT_LOG_SEGMENTS = CHAT_LOG_SUBDIR.split('/')
 
 /** 已知的 MY#DATA 相对路径形态，按常见程度排序 */
 const KNOWN_SHAPES: string[][] = [
@@ -138,8 +140,8 @@ export function locateMyData(root: string): string | null {
   return null
 }
 
-/** MY#DATA 下的角色目录（纯目录，按名字排序保证结果稳定） */
-export function listCharacterDirs(dataDir: string): string[] {
+/** MY#DATA 下的一级子目录名，按名字排序保证结果稳定 */
+function listTopLevelDirs(dataDir: string): string[] {
   return safeReadDir(dataDir)
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name)
@@ -158,122 +160,46 @@ function listSubdirs(dir: string, limit: number): string[] {
 /** 单个账号层目录下最多下钻多少个子目录，防止异常目录把扫描拖长 */
 const NESTED_SCAN_LIMIT = 200
 
-/** 一个真正存放记录的角色数据目录 */
-export interface CharDataDir {
-  /** 相对 MY#DATA 的路径，如 `198158383609986661@zhcn_hd/素霏` */
+/** 一个真正存放角色数据的目录 */
+export interface RoleDataDir {
+  /** 相对 MY#DATA 的路径，如 `198158383609986661@zhcn_hd` */
   label: string
-  /** 该目录的绝对路径（其下就是 userdata/gkp） */
+  /** 该目录的绝对路径（其下是 info.jx3dat 与 userdata/chat_log） */
   path: string
 }
 
-/**
- * 找出所有"其下有 userdata/gkp"的目录。
- *
- * 旧实现只认 MY#DATA 的直接子目录 `<角色>/userdata/gkp`，但真机报告显示
- * 真实结构有两种并存：`<区服>@<客户端>/userdata/gkp` 与
- * `<UID>@<客户端>/<角色名>/userdata/gkp`（账号层多一层）。
- * 这里不猜命名规则，只认"这个目录里确实有 userdata/gkp"这个事实，一层不够就再看一层。
- */
-export function listCharDataDirs(dataDir: string): CharDataDir[] {
-  const result: CharDataDir[] = []
+/** 有角色基础信息或聊天记录目录，才算角色数据目录 */
+function isRoleDataDir(dir: string): boolean {
+  if (existsSync(join(dir, ROLE_INFO_FILE))) return true
+  return isDirectory(join(dir, ...CHAT_LOG_SEGMENTS))
+}
 
-  for (const level1 of listCharacterDirs(dataDir)) {
+/**
+ * 找出所有角色数据目录。
+ *
+ * 当前客户端结构是 `MY#DATA/<guid>@<客户端>/info.jx3dat + userdata/chat_log`；
+ * 也兼容 `MY#DATA/<账号层>/<角色>/...` 这种多一层的历史结构。
+ * 只认目录里实际有角色信息或聊天记录，不靠目录名猜。
+ */
+export function listRoleDataDirs(dataDir: string): RoleDataDir[] {
+  const result: RoleDataDir[] = []
+
+  for (const level1 of listTopLevelDirs(dataDir)) {
     const first = join(dataDir, level1)
-    if (isDirectory(join(first, ...GKP_SEGMENTS))) {
+    if (isRoleDataDir(first)) {
       result.push({ label: level1, path: first })
       continue
     }
 
     for (const level2 of listSubdirs(first, NESTED_SCAN_LIMIT)) {
       const second = join(first, level2)
-      if (isDirectory(join(second, ...GKP_SEGMENTS))) {
+      if (isRoleDataDir(second)) {
         result.push({ label: `${level1}/${level2}`, path: second })
       }
     }
   }
 
   return result
-}
-
-/** userdata/gkp 下的一份记录文件，带上它属于哪个角色目录 */
-export interface GkpFile {
-  owner: string
-  name: string
-  path: string
-}
-
-/** 所有角色目录下的 .jx3dat（含 current 与归档） */
-export function collectGkpFiles(dataDir: string): GkpFile[] {
-  const files: GkpFile[] = []
-  for (const dir of listCharDataDirs(dataDir)) {
-    const gkpDir = join(dir.path, ...GKP_SEGMENTS)
-    for (const entry of safeReadDir(gkpDir)) {
-      if (entry.isFile() && entry.name.toLowerCase().endsWith('.jx3dat')) {
-        files.push({ owner: dir.label, name: entry.name, path: join(gkpDir, entry.name) })
-      }
-    }
-  }
-  return files
-}
-
-/** 单份记录最多读这么多字节做样本解析；正常金团文件是 KB 级，超了就不当样本 */
-const SAMPLE_MAX_BYTES = 8 * 1024 * 1024
-
-/** 样本最多试几份：目录里可能有一千多份归档，逐份解析会把向导拖住 */
-const SAMPLE_LIMIT = 5
-
-/**
- * 从角色目录标签里取角色名，给 `raid_accounts.character_name` 用。
- *
- * 真机标签有两种：`198158383609986661@zhcn_hd/素霏`（账号层 + 角色）与
- * `一坨稀粑粑@隐归`（角色带改名后缀）。取最后一段，再按 `@` 切：
- * `@` 前是纯数字（账号 UID）就取 `@` 后，否则取 `@` 前。
- */
-/** 客户端标识，出现在 `@` 后面；它不是角色名 */
-const CLIENT_TAGS = new Set(['zhcn_hd', 'zhcn_bd', 'zhcn', 'intl', 'origin'])
-
-export function characterNameOf(label: string): string {
-  const last = label.split('/').filter(Boolean).pop() ?? ''
-  const at = last.lastIndexOf('@')
-  if (at <= 0) return last
-  const head = last.slice(0, at)
-  const tail = last.slice(at + 1)
-  if (/^\d{5,}$/.test(head)) {
-    // 真机 my#data 下就是 `198158383609986661@zhcn_hd`，没有角色名那一层。
-    // 直接取 tail 会让二十几个角色全叫 zhcn_hd、账目互相污染；
-    // 退一步用 ID 尾号当名字——不完美，但至少彼此分得开。
-    if (!tail || CLIENT_TAGS.has(tail.toLowerCase())) return `角色 ${head.slice(-6)}`
-    return tail
-  }
-  return head
-}
-
-function safeMtime(file: string): number {
-  try {
-    return statSync(file).mtimeMs
-  } catch {
-    return 0
-  }
-}
-
-/**
- * 挑出最近几份归档当解析样本。
- * 跳过 current（游戏随时在写）与超大文件（不是金团记录，读了也白读）。
- */
-function pickParseSamples(files: GkpFile[], limit = SAMPLE_LIMIT): GkpFile[] {
-  return files
-    .filter((file) => file.name !== GKP_CURRENT_FILE)
-    .filter((file) => {
-      try {
-        return statSync(file.path).size <= SAMPLE_MAX_BYTES
-      } catch {
-        return false
-      }
-    })
-    .map((file) => ({ file, mtime: safeMtime(file.path) }))
-    .sort((a, b) => b.mtime - a.mtime)
-    .slice(0, limit)
-    .map((item) => item.file)
 }
 
 function buildCheck(
@@ -286,21 +212,13 @@ function buildCheck(
   return passed ? { id, level, label, passed } : { id, level, label, passed, message }
 }
 
-/** 五项校验 + 定位，一次算完交给调用方（向导 / 保存 / 设置页） */
+/** 四项校验 + 定位，一次算完交给调用方（向导 / 保存 / 设置页） */
 export function inspectGameDir(root: string): GameDirInspection {
   const target = resolve(root)
   const dataDir = locateMyData(target)
 
   const readable = isReadableDir(target)
-  const charDataDirs = dataDir ? listCharDataDirs(dataDir) : []
-  const recordFiles = dataDir ? collectGkpFiles(dataDir) : []
-  // 进行中的 current 不算"一场记录"，只拿来当"能不能读"的样本
-  const archiveCount = recordFiles.filter((file) => file.name !== GKP_CURRENT_FILE).length
-  const sampleChecks = pickParseSamples(recordFiles).map((file) =>
-    parseGkpFile(file.path, { character: characterNameOf(file.owner) })
-  )
-  const parsedSample = sampleChecks.find((result) => result.ok)
-  const lastFailure = [...sampleChecks].reverse().find((result) => !result.ok)
+  const roleDirs = dataDir ? listRoleDataDirs(dataDir) : []
   const treeWritable = dataDir ? canAccessWrite(dataDir) : false
 
   const checks: GameDirCheck[] = [
@@ -321,18 +239,9 @@ export function inspectGameDir(root: string): GameDirInspection {
     buildCheck(
       'character-data',
       'hard',
-      `至少一个角色目录含 ${GKP_SUBDIR}`,
-      charDataDirs.length > 0,
-      '没找到茗伊插件数据，请确认已安装茗伊插件并至少登录过一次游戏'
-    ),
-    buildCheck(
-      'sample-parse',
-      'soft',
-      '至少一条归档能解析成金团表',
-      parsedSample !== undefined,
-      archiveCount === 0
-        ? '数据目录里还没有归档记录，打过一场本之后才会有'
-        : `最近 ${sampleChecks.length} 份归档都解析失败（${lastFailure?.ok === false ? lastFailure.message : '未知原因'}）`
+      '至少一个角色目录有茗伊数据',
+      roleDirs.length > 0,
+      '没找到角色数据，请确认已安装茗伊插件并在游戏中登录过角色'
     ),
     buildCheck(
       'tree-writable',
@@ -347,13 +256,12 @@ export function inspectGameDir(root: string): GameDirInspection {
   const failed = checks.find((check) => !check.passed)
 
   const message = canSave
-    ? `已定位到 ${dataDir}，找到 ${charDataDirs.length} 个角色数据目录、${archiveCount} 份金团记录`
+    ? `已定位到 ${dataDir}，找到 ${roleDirs.length} 个角色数据目录`
     : (failed?.message ?? '目录检查未通过')
 
   return {
     dataDir,
-    characterCount: charDataDirs.length,
-    recordCount: archiveCount,
+    characterCount: roleDirs.length,
     checks,
     canSave,
     message

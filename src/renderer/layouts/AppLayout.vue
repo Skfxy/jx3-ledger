@@ -126,7 +126,7 @@ function goSetup(): void {
       <el-main class="main">
         <div v-if="!appStore.configured && route.name !== 'setup'" class="banner">
           <el-icon class="banner-icon"><Warning /></el-icon>
-          <span class="banner-text">未配置游戏目录，采集层没有启动，账本不会自动记账。</span>
+          <span class="banner-text">还没配置游戏目录，自动记账没有启动。历史账本仍可查看。</span>
           <el-button link type="primary" @click="goSetup">去配置</el-button>
         </div>
 

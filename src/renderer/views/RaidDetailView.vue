@@ -67,7 +67,7 @@ async function askDelete(): Promise<void> {
   if (!current || deleting.value) return
   try {
     await ElMessageBox.confirm(
-      `${current.character} · ${current.dungeon}\n日期：${timeOf(current.endedAt || current.startedAt)}\n\n删除后无法恢复，自动识别产生的记录也不会再被重新导入。`,
+      `${current.character} · ${current.dungeon}\n日期：${timeOf(current.endedAt || current.startedAt)}\n\n删除后无法恢复，之后自动记账也不会把这一场补回来。`,
       '删除这条账目？',
       {
         type: 'warning',
@@ -131,7 +131,7 @@ onUnmounted(() => {
       </div>
 
       <p v-if="loading" class="state-note">正在读这一场的详情…</p>
-      <p v-else-if="!detail" class="state-note">没有找到这一场记录，可能已被合并或删除。</p>
+      <p v-else-if="!detail" class="state-note">没有找到这一场记录，可能已被删除。</p>
 
       <template v-else>
         <header class="head">
@@ -194,7 +194,7 @@ onUnmounted(() => {
           <h4 class="block-title">来源消息</h4>
           <p class="block-desc">记账时依据的聊天记录原文，只保留系统与第一人称确认过的消息。</p>
           <div v-if="detail.sources.length === 0" class="state-note">
-            这一场没有存下来源原文（老账或手动记账）。
+            这一场没有保存来源原文（手动记账或较早的账目）。
           </div>
           <ol v-else class="timeline">
             <li v-for="source in detail.sources" :key="source.id" class="timeline-row">

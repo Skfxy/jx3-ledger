@@ -4,10 +4,10 @@ import { IPC } from '@shared/ipc-channels'
 import type { ConfigSummary, GameDirInspection, SaveGameDirResult } from '@shared/types'
 import { clearGameDir, readConfig, setGameDir, summarize } from '@main/services/app-config'
 import { inspectGameDir, isGameDirAlive } from '@main/services/game-dir'
-import { isChatlogIngestRunning, stopChatlogIngest } from '@main/services/chatlog-runtime'
+import { isChatlogIngestRunning } from '@main/services/chatlog-runtime'
+import { startCollectors, stopCollectors } from '@main/services/collectors'
 import { logError } from '@main/services/logger'
 import { initDatabase } from '@main/database/runtime'
-import { startPresenceWatcher, stopPresenceWatcher } from '@main/ipc/presence'
 import { getMainWindow } from '@main/window'
 
 /**
@@ -58,7 +58,6 @@ function parsePath(input: unknown): string | null {
 const EMPTY_INSPECTION: GameDirInspection = {
   dataDir: null,
   characterCount: 0,
-  recordCount: 0,
   checks: [],
   canSave: false,
   message: '目录不能为空'
@@ -102,7 +101,7 @@ export function registerConfigIpc(): void {
       root,
       label: parsed.label,
       dataDir: inspection.dataDir ?? undefined,
-      // 五项全过才算"已配置"，任一软性项没过就是"待诊断"
+      // 所有校验项全过才算"已配置"，只有提醒项没过的显示「已配置（有提醒）」
       valid: inspection.checks.every((check) => check.passed)
     })
     if (!saved.ok) {
@@ -116,11 +115,11 @@ export function registerConfigIpc(): void {
     // 配好目录立刻把库升级成可写，不然用户得重启一次才能开始记账
     initDatabase(true)
 
-    // 目录换了就先把旧的角色轮询摘掉再挂新的，绝不允许两套监听同时跑
+    // 保存成功后立刻启动完整采集层：之前这里只挂角色轮询，聊天监听要等重启才起，导致保存目录后打的副本漏账
     if (inspection.dataDir) {
-      startPresenceWatcher(inspection.dataDir)
+      startCollectors(inspection.dataDir)
     } else {
-      stopPresenceWatcher()
+      stopCollectors()
     }
 
     return { ok: true, summary: currentSummary() }
@@ -130,8 +129,7 @@ export function registerConfigIpc(): void {
     const cleared = clearGameDir(baseDir())
     if (!cleared.ok) return cleared
 
-    stopChatlogIngest()
-    stopPresenceWatcher()
+    stopCollectors()
 
     const summary = currentSummary()
     // 清掉目录就退回只读/未创建：不留一个还能写的空库，也别假装还在监听

@@ -2,22 +2,20 @@ import { app, BrowserWindow, dialog, globalShortcut } from 'electron'
 import { APP_DISPLAY_NAME, APP_ID } from '@shared/constants'
 import { registerIpc } from '@main/ipc'
 import { initFloatBall } from '@main/ipc/window'
-import { notifyLedgerChanged } from '@main/ipc/ledger'
-import { emptyChatlogDiagnostics, setChatlogDiagnosticsProvider } from '@main/ipc/diagnostics'
-import { startPresenceWatcher, stopPresenceWatcher } from '@main/ipc/presence'
 import {
   createMainWindow,
   isTrayAvailable,
   markQuitting,
   showMainWindow
 } from '@main/window'
-import { closeDatabase, getDatabaseHandle, initDatabase } from '@main/database/runtime'
+import { closeDatabase, initDatabase } from '@main/database/runtime'
 import { readConfig, summarize } from '@main/services/app-config'
-import { startChatlogIngest } from '@main/services/chatlog-runtime'
-import type { ChatlogIngestHandle } from '@main/services/chatlog-runtime'
-import { handleAutoRecorded } from '@main/services/auto-record-notify'
-import { startSchoolSync } from '@main/services/character-school-sync'
-import type { SchoolSyncHandle } from '@main/services/character-school-sync'
+import {
+  forceChatlogPoll,
+  isCollectorsRunning,
+  startCollectors,
+  stopCollectors
+} from '@main/services/collectors'
 import { flushFloatBall, toggleMainWindow } from '@main/services/float-ball'
 import { locateMyData } from '@main/services/game-dir'
 import { startGamePolling, stopGamePolling } from '@main/services/game-process'
@@ -56,11 +54,6 @@ process.on('unhandledRejection', (reason) => {
 
 // 开机自启拉起的实例带 --hidden：窗口照建但不显示，托盘点开是秒开
 const startHidden = shouldStartHidden(process.argv)
-
-// 聊天记录补账的句柄：库没就绪时它也会起，信号自己跳过，等库好了自然开始记
-let chatlogIngest: ChatlogIngestHandle | null = null
-// 角色心法自动识别（E02-S11）：监听 dungeon_stat.v3.db 的 mtime，登录/切心法就预填心法
-let schoolSync: SchoolSyncHandle | null = null
 
 // 单实例：第二个实例启动时唤起已有窗口，而不是再开一个。
 // 注意这里必须真的 show——用户双击图标是他"要看见窗口"的唯一信号，
@@ -128,7 +121,7 @@ app.whenReady().then(async () => {
   initLogger(finalRoot)
   if (locationWarning) logError('data-location', new Error(locationWarning))
 
-  // logs / reports / tmp / sources 一次建全：目录不存在会让用户以为程序没在工作
+  // logs / reports 一次建好：用户点开数据目录能立刻看到程序已经就位
   const dataDirs = ensureDataDirs(finalRoot)
   for (const item of dataDirs.failed) {
     logError('storage-dirs', new Error(`创建 ${item.name} 目录失败：${item.error}`))
@@ -170,7 +163,14 @@ app.whenReady().then(async () => {
       }
       // 游戏退出：文件签名可能停在最后一刻，强制重读所有聊天库（忽略签名去重）
       try {
-        chatlogIngest?.pollOnce(true)
+        if (!isCollectorsRunning()) {
+          const latest = readConfig(app.getPath('userData'))
+          if (latest.gameDir) {
+            const dataDir = latest.gameDir.dataDir ?? locateMyData(latest.gameDir.root)
+            if (dataDir) startCollectors(dataDir)
+          }
+        }
+        forceChatlogPoll(true)
       } catch (error) {
         logError('chatlog-ingest', error)
       }
@@ -189,28 +189,8 @@ app.whenReady().then(async () => {
   if (config.configured && config.gameDir) {
     const dataDir = config.gameDir.dataDir ?? locateMyData(config.gameDir.root)
     if (dataDir) {
-      // 角色心法自动识别：先挂上，启动即同步一次；之后 dungeon_stat.v3.db 一动（登录/切心法）就再同步
-      schoolSync = startSchoolSync({
-        dataDir,
-        getDb: () => getDatabaseHandle()?.db ?? null,
-        onChanged: () => notifyLedgerChanged()
-      })
-
-      // 聊天记录补账：旧的 GKP 归档采集已下线，聊天库是唯一自动入账来源。
-      chatlogIngest = startChatlogIngest({
-        dataDir,
-        getDb: () => getDatabaseHandle()?.db ?? null,
-        onLedgerChanged: () => {
-          notifyLedgerChanged()
-          // 补账可能刚建出新角色：立刻用在场库里的 force 给它预填心法
-          schoolSync?.syncNow()
-        },
-        onAutoRecorded: (payload) => handleAutoRecorded(payload)
-      })
-      setChatlogDiagnosticsProvider(() => chatlogIngest?.diagnostics() ?? emptyChatlogDiagnostics())
-
-      // 当前登录角色：参考 JX3TNT，用游戏进程 + SG#data + info.jx3dat + MY 日志判定
-      startPresenceWatcher(dataDir)
+      // 聊天监听、角色轮询、心法同步统一由采集器生命周期管理
+      startCollectors(dataDir)
     } else {
       console.warn('[chatlog] 配置里没有可用的 MY#DATA，本次不启动监听')
     }
@@ -231,12 +211,8 @@ app.on('will-quit', () => {
   globalShortcut.unregisterAll()
   flushFloatBall()
   stopGamePolling()
-  stopPresenceWatcher()
+  stopCollectors()
   destroyTray()
-  chatlogIngest?.stop()
-  chatlogIngest = null
-  schoolSync?.stop()
-  schoolSync = null
   closeDatabase()
 })
 

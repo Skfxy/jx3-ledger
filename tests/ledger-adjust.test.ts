@@ -5,14 +5,13 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { connectDatabase } from '@main/database/connect'
 import type { DatabaseHandle } from '@main/database/connect'
 import { recomputeTotals } from '@main/services/ledger-store'
-import { adjustRaidTotals, listRecentEdits, undoEdit } from '@main/services/ledger-edit'
+import { adjustRaidTotals } from '@main/services/ledger-edit'
 
 /**
- * 行内改账的四条底线：
+ * 行内改账的三条底线：
  *   1. 改完三个数必须自洽（净额 = 收入 - 支出）
  *   2. 改过的数不能被自动重算盖掉
- *   3. 撤销要把数原样还回去，不是重算一遍
- *   4. 非法值一个都不许落库
+ *   3. 非法值一个都不许落库
  */
 
 const REAL_MIGRATIONS_DIR = resolve('src/main/database/migrations')
@@ -121,29 +120,6 @@ describe('adjustRaidTotals', () => {
 
     expect(readRaid(db, raidId).income).toBe(2100)
     expect(readRaid(db, raidId).net).toBe(1600)
-  })
-
-  it('撤销：数值回到改之前，记录标为已撤销', () => {
-    const db = makeDb()
-    const raidId = seedRaid(db, { income: 2000, expense: 500 })
-    const result = adjustRaidTotals(db.db, raidId, 'income', 2100)
-    if (!result.ok) throw new Error('前置操作应当成功')
-
-    const undone = undoEdit(db.db, result.logId)
-    expect(undone.ok).toBe(true)
-
-    expect(readRaid(db, raidId)).toEqual({
-      income: 2000,
-      expense: 500,
-      net: 1500,
-      status: 'draft',
-      locked: 0
-    })
-
-    const entries = listRecentEdits(db.db)
-    expect(entries).toHaveLength(1)
-    expect(entries[0].op).toBe('adjust')
-    expect(entries[0].undone).toBe(true)
   })
 
   it('负数、空、NaN、超大值一律拒绝，库不变', () => {

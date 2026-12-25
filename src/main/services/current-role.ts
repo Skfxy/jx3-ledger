@@ -10,7 +10,8 @@ import iconv from 'iconv-lite'
  * 2. `<interface>/SG#data/<guid>.jx3dat` 在进程启动后（容差 5s）被写过 → 这个角色这次开过场；
  * 3. `<MY#DATA>/<guid>@zhcn_hd/info.jx3dat` 存在且 uid 对得上 → 拿到 name / server；
  * 4. `<role>/logs/<日期>/JX3_MY_*.log` 在进程启动后创建；日志里出现
- *    `OnUserSettingsRelease` 说明该角色已经下线/切走，没出现才是当前在线角色。
+ *    `OnUserSettingsRelease` 说明该角色已经下线/切走，没出现才是当前在线角色，
+ *    日志 mtime 作为该角色本次会话的活动时间。
  *
  * 没有 SG#data 或日志的旧客户端会走 `current-role-runtime` 里的 dungeon_stat 兜底。
  */
@@ -197,20 +198,13 @@ export function scanRoleEvidence(dataDir: string, gameStartedAtMs: number): Role
       if (!info || info.uid !== guid || info.edition !== 'zhcn_hd') continue
       const log = findRoleSessionLog(roleDir, gameStartedAtMs)
       if (!log) continue
-      let activityAtMs = log.activityAtMs
-      try {
-        const gkp = join(roleDir, 'userdata', 'gkp', 'current.gkp.jx3dat')
-        if (existsSync(gkp)) activityAtMs = Math.max(activityAtMs, statSync(gkp).mtimeMs)
-      } catch {
-        // 没有 current.gkp 就只用日志时间
-      }
       evidences.push({
         guid,
         roleDir,
         name: info.name,
         server: info.server || '未知',
         sessionStartedAtMs: log.createdAtMs,
-        activityAtMs,
+        activityAtMs: log.activityAtMs,
         releasedAtMs: log.released ? log.activityAtMs : null
       })
     } catch {

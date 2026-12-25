@@ -26,7 +26,7 @@ import Database from 'better-sqlite3'
 export const DATA_DIR_NAME = 'data'
 export const MIGRATION_MARKER = '.migrated-from-appdata'
 const DB_FILE = 'jx3-ledger.db'
-const CORE_DIRS = ['logs', 'reports', 'tmp', 'sources'] as const
+const CORE_DIRS = ['logs', 'reports'] as const
 
 export type DataLocationMode = 'development' | 'install-dir' | 'appdata-fallback'
 
@@ -55,7 +55,7 @@ export interface MigrationReport {
   from: string
   to: string
   oldRemoved?: boolean
-  /** 非核心目录（logs/reports/tmp/sources）复制失败时保留旧目录并在此列出 */
+  /** 非核心目录（logs/reports）复制失败时保留旧目录并在此列出 */
   skippedDirs?: string[]
 }
 
@@ -179,7 +179,7 @@ interface CoreCopyResult {
 
 /**
  * 只拷贝核心数据，跳过 Chromium Cache/Code Cache 等可重建缓存。
- * 顶层的配置/账本/JSON 是核心，必须成功；四个数据目录失败不在这里抛，
+ * 顶层的配置/账本/JSON 是核心，必须成功；日志与报告目录失败不在这里抛，
  * 由调用方带着「保留旧目录」的警告继续完成迁移。
  */
 function copyCoreData(sourceDir: string, targetDir: string): CoreCopyResult {

@@ -323,7 +323,9 @@ export function queryCharacters(db: Db): CharacterRow[] {
               COALESCE(c.role_dir, '') AS roleDir,
               COALESCE(c.gold, 0) AS gold,
               COALESCE(c.gold_included, 1) AS goldIncluded,
+              COALESCE(c.gold_manual, 0) AS goldManual,
               c.gold_updated_at AS goldUpdatedAt,
+              c.gold_snapshot_at AS goldSnapshotAt,
               COUNT(r.id) AS raidCount,
               COALESCE(SUM(r.income_total), 0) AS incomeTotal,
               COALESCE(SUM(r.expense_total), 0) AS expenseTotal,
@@ -335,9 +337,10 @@ export function queryCharacters(db: Db): CharacterRow[] {
        ORDER BY netTotal DESC, c.name ASC`
     )
     .all() as Array<
-      Omit<CharacterRow, 'lastDungeon' | 'schoolConfirmed' | 'goldIncluded'> & {
+      Omit<CharacterRow, 'lastDungeon' | 'schoolConfirmed' | 'goldIncluded' | 'goldManual'> & {
         schoolConfirmed: number
         goldIncluded: number
+        goldManual: number
       }
     >
 
@@ -362,7 +365,9 @@ export function queryCharacters(db: Db): CharacterRow[] {
     ...row,
     schoolConfirmed: row.schoolConfirmed === 1,
     goldIncluded: row.goldIncluded === 1,
+    goldManual: row.goldManual === 1,
     goldUpdatedAt: row.goldUpdatedAt ?? null,
+    goldSnapshotAt: row.goldSnapshotAt ?? null,
     lastDungeon: dungeonOf.get(row.id) ?? ''
   }))
 }

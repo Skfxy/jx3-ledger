@@ -18,9 +18,13 @@ import { notifyLedgerChanged } from '@main/ipc/ledger'
 /** 只对"换了角色"提示一次，进副本导致 inDungeon 变化不重复弹气泡 */
 let lastNotifiedGuid: string | null = null
 
-/** 在线期间每 15 秒刷新当前角色背包金币（只读该角色自己的 userdata.db，开销很小） */
+/** 在线期间每 15 秒检查当前角色金币快照（文件 mtime/size 未变时直接走缓存） */
 const GOLD_SYNC_POLL_MS = 15_000
+/** 下线/退出后等茗伊落盘再补同步一次 */
+const LOGOUT_GOLD_SYNC_DELAY_MS = 4000
 let goldSyncTimer: NodeJS.Timeout | null = null
+let logoutGoldTimer: NodeJS.Timeout | null = null
+let lastSyncedGuid: string | null = null
 
 export function registerPresenceIpc(): void {
   ipcMain.handle(IPC.PRESENCE_CURRENT, (): CurrentRoleInfo | null => getCurrentRoleInfo())
@@ -33,13 +37,49 @@ export function broadcastPresence(role: CurrentRoleInfo | null): void {
   }
 }
 
+function clearLogoutGoldTimer(): void {
+  if (logoutGoldTimer) {
+    clearTimeout(logoutGoldTimer)
+    logoutGoldTimer = null
+  }
+}
+
+/** 角色下线/切走后延迟补读一次，等茗伊把最后一次快照写进文件 */
+function scheduleLogoutGoldSync(dataDir: string, guid: string): void {
+  clearLogoutGoldTimer()
+  logoutGoldTimer = setTimeout(() => {
+    logoutGoldTimer = null
+    const db = getDatabaseHandle()?.db
+    if (!db) return
+    try {
+      if (syncCharacterGoldForGuid(db, dataDir, guid) > 0) notifyLedgerChanged()
+    } catch (error) {
+      logError('presence-gold-sync', error)
+    }
+  }, LOGOUT_GOLD_SYNC_DELAY_MS)
+  logoutGoldTimer.unref?.()
+}
+
 /** 配置好游戏目录后启动角色轮询；onChange 里统一广播 */
 export function startPresenceWatcher(dataDir: string): void {
   lastNotifiedGuid = null
+  lastSyncedGuid = null
+  clearLogoutGoldTimer()
   if (goldSyncTimer) {
     clearInterval(goldSyncTimer)
     goldSyncTimer = null
   }
+
+  // 启动时对已有角色做一次快照同步；之后只有文件变化才重读
+  const initialDb = getDatabaseHandle()?.db
+  if (initialDb) {
+    try {
+      if (syncCharacterGoldFromGame(initialDb, dataDir) > 0) notifyLedgerChanged()
+    } catch (error) {
+      logError('presence-gold-sync', error)
+    }
+  }
+
   goldSyncTimer = setInterval(() => {
     const role = getCurrentRoleInfo()
     if (!role?.guid) return
@@ -56,8 +96,13 @@ export function startPresenceWatcher(dataDir: string): void {
     dataDir,
     onChange: (detected) => {
       let role = detected
+      const db = getDatabaseHandle()?.db
       if (role) {
-        const db = getDatabaseHandle()?.db
+        if (lastSyncedGuid && lastSyncedGuid !== role.guid) {
+          scheduleLogoutGoldSync(dataDir, lastSyncedGuid)
+        }
+        lastSyncedGuid = role.guid
+        clearLogoutGoldTimer()
         if (db) {
           try {
             // 监听到的当前角色立刻同步进账本角色表，并自动适配心法
@@ -71,11 +116,16 @@ export function startPresenceWatcher(dataDir: string): void {
                 notifyLedgerChanged()
               }
             }
-            // 茗伊角色统计若提供金币字段就顺带同步；探测不到则保留手动值
-            if (syncCharacterGoldFromGame(db, dataDir) > 0) notifyLedgerChanged()
+            // 只读当前角色自己的快照文件；下线/退出时另有延迟补同步兜底
+            if (syncCharacterGoldForGuid(db, dataDir, role.guid) > 0) notifyLedgerChanged()
           } catch (error) {
             logError('presence-sync', error)
           }
+        }
+      } else {
+        if (lastSyncedGuid) {
+          scheduleLogoutGoldSync(dataDir, lastSyncedGuid)
+          lastSyncedGuid = null
         }
       }
       broadcastPresence(role)
@@ -93,6 +143,8 @@ export function startPresenceWatcher(dataDir: string): void {
 }
 
 export function stopPresenceWatcher(): void {
+  clearLogoutGoldTimer()
+  lastSyncedGuid = null
   if (goldSyncTimer) {
     clearInterval(goldSyncTimer)
     goldSyncTimer = null

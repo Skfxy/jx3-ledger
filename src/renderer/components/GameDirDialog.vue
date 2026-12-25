@@ -110,7 +110,7 @@ async function save(): Promise<void> {
           v-model="label"
           maxlength="12"
           show-word-limit
-          placeholder="如「正式服」「怀旧服」"
+          placeholder="如「正式服」"
           class="label-input"
         />
       </div>

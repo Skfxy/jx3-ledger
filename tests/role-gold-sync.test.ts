@@ -1,13 +1,16 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import Database from 'better-sqlite3'
 import { afterEach, describe, expect, it } from 'vitest'
 import { connectDatabase } from '@main/database/connect'
 import type { DatabaseHandle } from '@main/database/connect'
+import { setCharacterGold, setCharacterGoldAuto } from '@main/services/character-gold'
 import {
+  clearGoldSnapshotCache,
   isGoldColumn,
   parseRoleStatGold,
+  parseRoleStatSnapshot,
   readCharacterGoldFromGame,
   syncCharacterGoldForGuid,
   syncCharacterGoldFromGame
@@ -54,27 +57,47 @@ function encodeTable(entries: Array<[string, Buffer]>): Buffer {
   return Buffer.concat(parts)
 }
 
-function makeRoleStatValue(guid: string, nGold: number, nSilver: number, nCopper: number): Buffer {
-  return encodeTable([
-    ['v', encodeString('')],
+function makeRoleStatValue(
+  guid: string,
+  nGold: number,
+  nSilver: number,
+  nCopper: number,
+  snapshotTime?: number
+): Buffer {
+  const fields: Array<[string, Buffer]> = [
+    ['guid', encodeString(guid)],
     [
-      'd',
+      'money',
       encodeTable([
-        ['guid', encodeString(guid)],
-        [
-          'money',
-          encodeTable([
-            ['nGold', encodeNumber(nGold)],
-            ['nSilver', encodeNumber(nSilver)],
-            ['nCopper', encodeNumber(nCopper)]
-          ])
-        ]
+        ['nGold', encodeNumber(nGold)],
+        ['nSilver', encodeNumber(nSilver)],
+        ['nCopper', encodeNumber(nCopper)]
       ])
     ]
+  ]
+  if (snapshotTime !== undefined) fields.push(['time', encodeNumber(snapshotTime)])
+  return encodeTable([
+    ['v', encodeString('')],
+    ['d', encodeTable(fields)]
   ])
 }
 
+function writeUserdataDb(dataDir: string, guid: string, value: Buffer): string {
+  const userdataDir = join(dataDir, `${guid}@zhcn_hd`, 'userdata')
+  mkdirSync(userdataDir, { recursive: true })
+  const file = join(userdataDir, 'userdata.db')
+  const gameDb = new Database(file)
+  gameDb.exec('CREATE TABLE IF NOT EXISTS data (key NVARCHAR(256), value BLOB);')
+  gameDb.prepare('DELETE FROM data').run()
+  gameDb
+    .prepare('INSERT INTO data (key, value) VALUES (?, ?)')
+    .run('MY_RoleStatistics_RoleStat.tAlertTodayVal', value)
+  gameDb.close()
+  return file
+}
+
 afterEach(() => {
+  clearGoldSnapshotCache()
   for (const handle of handles.splice(0)) {
     try {
       handle.close()
@@ -186,5 +209,114 @@ describe('茗伊金币自动读取（结构探测）', () => {
     gameDb.exec('CREATE TABLE DungeonInfo (guid TEXT, equip_score INTEGER);')
     gameDb.close()
     expect(syncCharacterGoldFromGame(handle.db, dataDir)).toBe(0)
+  })
+
+  it('解析并记录快照时间（d.time），没有时间字段时为 null', () => {
+    const withTime = makeRoleStatValue('432345564259376294', 455030, 97, 73, 1798200072)
+    expect(parseRoleStatSnapshot(withTime)).toEqual({
+      guid: '432345564259376294',
+      gold: 455030,
+      snapshotAt: new Date(1798200072 * 1000).toISOString()
+    })
+    const withoutTime = makeRoleStatValue('432345564259376294', 455030, 97, 73)
+    expect(parseRoleStatSnapshot(withoutTime)?.snapshotAt).toBeNull()
+  })
+
+  it('手动记录的金币不会被自动快照覆盖，恢复自动后可以重新同步', () => {
+    const handle = makeDb()
+    const info = handle.db
+      .prepare(
+        "INSERT INTO characters (name, server, role_dir) VALUES ('叶无念', '梦江南', '432345564259376294@zhcn_hd')"
+      )
+      .run()
+    const id = Number(info.lastInsertRowid)
+    const dataDir = makeTempDir('jx3-gold-manual-')
+    writeUserdataDb(
+      dataDir,
+      '432345564259376294',
+      makeRoleStatValue('432345564259376294', 500, 0, 0, 1798200000)
+    )
+
+    expect(setCharacterGold(handle.db, { characterId: id, gold: 999 }).ok).toBe(true)
+    expect(syncCharacterGoldForGuid(handle.db, dataDir, '432345564259376294')).toBe(0)
+    const manualRow = handle.db
+      .prepare('SELECT gold, gold_manual, gold_snapshot_at FROM characters WHERE id = ?')
+      .get(id) as { gold: number; gold_manual: number; gold_snapshot_at: string | null }
+    expect(manualRow).toEqual({ gold: 999, gold_manual: 1, gold_snapshot_at: null })
+
+    expect(setCharacterGoldAuto(handle.db, id).ok).toBe(true)
+    clearGoldSnapshotCache()
+    expect(syncCharacterGoldForGuid(handle.db, dataDir, '432345564259376294')).toBe(1)
+    const autoRow = handle.db
+      .prepare('SELECT gold, gold_manual, gold_snapshot_at FROM characters WHERE id = ?')
+      .get(id) as { gold: number; gold_manual: number; gold_snapshot_at: string | null }
+    expect(autoRow.gold).toBe(500)
+    expect(autoRow.gold_manual).toBe(0)
+    expect(autoRow.gold_snapshot_at).toBe(new Date(1798200000 * 1000).toISOString())
+  })
+
+  it('只有 role_dir 精确匹配 guid，不会把同一个金币写给同名或空 role_dir 角色', () => {
+    const handle = makeDb()
+    handle.db
+      .prepare(
+        "INSERT INTO characters (name, server, role_dir) VALUES ('把酒御风', '梦江南', '432345564252924137@zhcn_hd')"
+      )
+      .run()
+    const unrelated = Number(
+      handle.db
+        .prepare("INSERT INTO characters (name, server, role_dir) VALUES ('同名占位', '未知', NULL)")
+        .run().lastInsertRowid
+    )
+    const dataDir = makeTempDir('jx3-gold-strict-')
+    writeUserdataDb(
+      dataDir,
+      '432345564252924137',
+      makeRoleStatValue('432345564252924137', 52138, 3, 40, 1798200072)
+    )
+
+    expect(syncCharacterGoldFromGame(handle.db, dataDir)).toBe(1)
+    const target = handle.db
+      .prepare("SELECT gold FROM characters WHERE role_dir = '432345564252924137@zhcn_hd'")
+      .get() as { gold: number }
+    expect(target.gold).toBe(52138)
+    const other = handle.db
+      .prepare('SELECT gold FROM characters WHERE id = ?')
+      .get(unrelated) as { gold: number }
+    expect(other.gold).toBe(0)
+  })
+
+  it('同一个文件 mtime/size 未变时使用缓存；快照时间倒退不覆盖较新值', () => {
+    const handle = makeDb()
+    const info = handle.db
+      .prepare(
+        "INSERT INTO characters (name, server, role_dir) VALUES ('叶无念', '梦江南', '432345564259376294@zhcn_hd')"
+      )
+      .run()
+    const id = Number(info.lastInsertRowid)
+    const dataDir = makeTempDir('jx3-gold-cache-')
+    const file = writeUserdataDb(
+      dataDir,
+      '432345564259376294',
+      makeRoleStatValue('432345564259376294', 500, 0, 0, 1798200300)
+    )
+    expect(file).toBeTruthy()
+    expect(readCharacterGoldFromGame(dataDir, '432345564259376294')).toBe(500)
+    // 文件没变：缓存命中，连续读取结果一致
+    expect(readCharacterGoldFromGame(dataDir, '432345564259376294')).toBe(500)
+    expect(syncCharacterGoldForGuid(handle.db, dataDir, '432345564259376294')).toBe(1)
+
+    // 换成更早的快照（同一文件 mtime 变了）不能倒灌覆盖较新的金币
+    const older = writeUserdataDb(
+      dataDir,
+      '432345564259376294',
+      makeRoleStatValue('432345564259376294', 400, 0, 0, 1798200000)
+    )
+    utimesSync(older, new Date(), new Date())
+    clearGoldSnapshotCache()
+    expect(syncCharacterGoldForGuid(handle.db, dataDir, '432345564259376294')).toBe(0)
+    const row = handle.db.prepare('SELECT gold FROM characters WHERE id = ?').get(id) as {
+      gold: number
+    }
+    expect(row.gold).toBe(500)
   })
 })

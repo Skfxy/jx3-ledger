@@ -30,8 +30,7 @@ export function registerReportIpc(): void {
         dataDir,
         appVersion: app.getVersion(),
         now,
-        // 报告第【1】节带上应用数据目录与采集状态：
-        // 用户第一次找不到 logs/tmp 就是吃了"只写文档没写进报告"的亏
+        // 报告第【1】节带上应用数据目录与采集状态，用户不用去翻文档找日志和报告在哪
         appDataDir: app.getPath('userData'),
         collectorState: isChatlogIngestRunning() ? 'watching' : summarize(config).collectorState
       })

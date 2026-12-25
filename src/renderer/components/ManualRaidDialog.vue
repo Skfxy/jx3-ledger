@@ -12,7 +12,7 @@ import { XINFA_OPTIONS } from '@renderer/utils/xinfa-icons'
  * 人工记一笔（E02-S5）。
  *
  * 形态定的是「表格式」：两列铺开、金额并排大字、净额实时算、Tab 走完全程回车就存。
- * 补录只填总额，没有明细：写库那一侧会锁住金额，任何后续导入都覆盖不了。
+ * 补录只填总额，没有明细：写库那一侧会锁住金额，任何后续重算都覆盖不了。
  * 时间可选——不填按当天 00:00，宁可显得像补录，也不编一个看着真实的开打时间。
  */
 const props = defineProps<{ modelValue: boolean }>()

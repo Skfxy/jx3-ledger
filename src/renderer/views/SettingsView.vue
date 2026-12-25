@@ -97,16 +97,13 @@ async function copyLogDir(): Promise<void> {
 }
 
 /**
- * 数据目录：真机测试的头号困惑是「在安装目录里找不到 tmp / sources / logs」。
- * 与其在文档里解释，不如把路径和入口摆到界面上。
+ * 数据目录：路径和入口直接摆在界面上，用户不用去翻文档找程序把文件放哪了。
  */
 const dataDirPath = computed(() => appStore.appInfo?.userDataPath ?? null)
 
 const subdirRows = [
   { name: 'logs\\', desc: '错误日志，按天一个文件，保留 14 天' },
-  { name: 'reports\\', desc: '环境检测报告' },
-  { name: 'tmp\\', desc: '抓到的记录快照（打本之后才会有文件）' },
-  { name: 'sources\\', desc: '归档源文件留档，按内容哈希命名' }
+  { name: 'reports\\', desc: '环境检测报告' }
 ]
 
 async function openDataFolder(): Promise<void> {
@@ -328,7 +325,7 @@ onMounted(() => {
 <template>
   <PageShell
     title="设置"
-    description="游戏目录管理、人数阈值、系统收支开关、开机自启、数据目录与备份。当前已接入游戏目录配置（E01-S1）。"
+    description="游戏目录、环境检测、开机自启、桌面悬浮球、数据目录、聊天记账诊断与错误日志。"
   >
     <section class="block">
       <div class="block-head">
@@ -348,7 +345,7 @@ onMounted(() => {
       >
         <template #default>
           <div class="alert-body">
-            <span>没配目录之前采集层不会启动，工具不会自动记账；历史账本不受影响。</span>
+            <span>没配目录之前自动记账不会启动，历史账本不受影响。</span>
             <el-button type="primary" link @click="goSetup">去配置</el-button>
           </div>
         </template>
@@ -376,7 +373,7 @@ onMounted(() => {
                   ? '目录已失效'
                   : appStore.config.gameDir.valid
                     ? '已配置'
-                    : '待诊断'
+                    : '已配置（有提醒）'
               }}
             </el-tag>
           </el-descriptions-item>
@@ -392,7 +389,7 @@ onMounted(() => {
       </template>
 
       <p class="note">
-        只支持正式服单客户端（旗舰 / 无界），不含怀旧服。检查只读目录、不写不改；只有软性项没过时标「待诊断」，仍可正常保存。
+        只支持正式服单客户端（旗舰 / 无界），不含怀旧服。检查只读目录、不写不改；只有提醒项未通过时仍可保存。
       </p>
     </section>
 
@@ -412,9 +409,7 @@ onMounted(() => {
       </div>
 
       <p class="note">
-        导出目录树、角色目录命名、文件大小、写入频率与样本字段清单，用来回填
-        <code>doc/data-format.md</code> 里的六项未知。只读游戏目录，报告写到应用数据目录。
-        游戏正在记账时会额外采样 8 秒写入频率。
+        导出 MY#DATA 目录树、角色数据目录、聊天记录库大小与最新写入时间、金币快照和心法辅助数据，用来排查「为什么没记上账」。只读游戏目录，报告写到应用数据目录。
       </p>
 
       <el-alert

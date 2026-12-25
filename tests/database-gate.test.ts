@@ -65,7 +65,8 @@ describe('未配置时开库的闸门', () => {
       '005_chat_sources',
       '006_character_gold',
       '007_deleted_raids',
-      '008_character_school_hint'
+      '008_character_school_hint',
+      '009_gold_manual_and_snapshot'
     ])
   })
 })

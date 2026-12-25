@@ -80,7 +80,7 @@ export const useAppStore = defineStore('app', () => {
     return window.electronAPI.config.pickDirectory()
   }
 
-  /** 检查目录（定位 MY#DATA + 五项校验）。失败不抛给组件，向导那边按"检查失败"展示 */
+  /** 检查目录（定位 MY#DATA + 四项校验）。失败不抛给组件，向导那边按"检查失败"展示 */
   async function inspectGameDir(target: string): Promise<GameDirInspection> {
     return window.electronAPI.config.inspectDir(target)
   }

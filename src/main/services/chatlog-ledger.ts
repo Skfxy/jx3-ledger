@@ -1,5 +1,11 @@
 import type Database from 'better-sqlite3'
 import type { DungeonRef } from '@main/services/chatlog-parse'
+import {
+  guidOfRoleDir,
+  isPlaceholderCharacterName,
+  listCharactersForGuid,
+  mergePlaceholderInto
+} from '@main/services/character-repair'
 import { recomputeTotals } from '@main/services/ledger-store'
 import { isRaidTombstoned } from '@main/services/ledger-delete'
 import type { ChatSignal } from '@main/services/chatlog-watcher'
@@ -506,25 +512,75 @@ export function findReusableRaid(
 }
 
 function upsertCharacter(db: Db, name: string, server: string, label: string): number {
-  const existing = db
-    .prepare('SELECT id FROM characters WHERE name = ? AND server = ?')
-    .get(name, server) as { id: number } | undefined
-  if (existing) {
-    if (label) {
+  const now = isoOf(Math.floor(Date.now() / 1000))
+  const guid = guidOfRoleDir(label)
+  const linked = guid ? listCharactersForGuid(db, guid, label) : []
+  const realLinked = linked.find((item) => !isPlaceholderCharacterName(item.name))
+  const placeholderLinked = linked.find((item) => isPlaceholderCharacterName(item.name))
+
+  const named = !isPlaceholderCharacterName(name)
+    ? (db
+        .prepare(
+          "SELECT id, name, server, COALESCE(role_dir, '') AS roleDir FROM characters WHERE name = ? AND server = ?"
+        )
+        .get(name, server) as { id: number; name: string; server: string; roleDir: string } | undefined)
+    : undefined
+
+  // 同 guid 下已有真名角色：优先复用它，并把数字空壳并进去
+  const target = realLinked ?? named
+  if (target) {
+    if (placeholderLinked && placeholderLinked.id !== target.id) {
+      const placeholder = db
+        .prepare("SELECT id, name, server, COALESCE(role_dir, '') AS roleDir FROM characters WHERE id = ?")
+        .get(placeholderLinked.id) as
+        | { id: number; name: string; server: string; roleDir: string }
+        | undefined
+      if (placeholder) {
+        mergePlaceholderInto(db, placeholder, {
+          id: target.id,
+          name: target.name,
+          server: target.server,
+          roleDir: target.roleDir || label
+        })
+      }
+    }
+    if (label && target.roleDir !== label) {
       db.prepare('UPDATE characters SET role_dir = ?, updated_at = ? WHERE id = ?').run(
         label,
-        isoOf(Math.floor(Date.now() / 1000)),
-        existing.id
+        now,
+        target.id
       )
     }
-    return existing.id
+    return target.id
   }
+
+  if (placeholderLinked) {
+    // 解析不出真名（仍是 guid 兜底）就沿用占位角色；解析出真名且无冲突时直接改名
+    if (!isPlaceholderCharacterName(name)) {
+      db.prepare(
+        'UPDATE characters SET name = ?, server = ?, role_dir = ?, updated_at = ? WHERE id = ?'
+      ).run(name, server, label || placeholderLinked.roleDir || null, now, placeholderLinked.id)
+    }
+    return placeholderLinked.id
+  }
+
+  if (named) {
+    if (label && named.roleDir !== label) {
+      db.prepare('UPDATE characters SET role_dir = ?, updated_at = ? WHERE id = ?').run(
+        label,
+        now,
+        named.id
+      )
+    }
+    return named.id
+  }
+
   const info = db
     .prepare(
       `INSERT INTO characters (name, server, school, school_confirmed, role_dir, created_at, updated_at)
        VALUES (?, ?, NULL, 0, ?, ?, ?)`
     )
-    .run(name, server, label || null, isoOf(Math.floor(Date.now() / 1000)), isoOf(Math.floor(Date.now() / 1000)))
+    .run(name, server, label || null, now, now)
   return Number(info.lastInsertRowid)
 }
 

@@ -51,7 +51,7 @@ const FIVE_MAN = [
 ]
 
 function normalize(name: string): string {
-  // 归档文件名里偶尔带空格或全角空格，先去干净再匹配
+  // 副本名里偶尔带空格或全角空格，先去干净再匹配
   return name.replace(/[\s\u3000]+/g, '')
 }
 

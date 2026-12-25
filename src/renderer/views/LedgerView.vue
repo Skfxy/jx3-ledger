@@ -12,13 +12,10 @@ import type {
   RaidPage,
   RaidSortField
 } from '@shared/types'
-import { parseDungeonScale } from '@shared/dungeon-scale'
 import PageShell from '@renderer/components/PageShell.vue'
 import GoldText from '@renderer/components/GoldText.vue'
 import ManualRaidDialog from '@renderer/components/ManualRaidDialog.vue'
 import { useAppStore } from '@renderer/stores/app'
-import { MOCK_EXPENSES, MOCK_ROWS } from '@renderer/mocks/ledger-mock'
-import type { LedgerRow } from '@renderer/mocks/ledger-mock'
 import { schoolOfXinfa, xinfaVisual } from '@renderer/utils/xinfa-icons'
 
 const appStore = useAppStore()
@@ -32,8 +29,6 @@ const route = useRoute()
  * 渲染层不再全量拉库再自己 filter——1000 条时那样每次改筛选都要重排一遍。
  */
 
-const isDev = import.meta.env.DEV
-const showMock = ref(false)
 const loading = ref(true)
 
 const EMPTY_PAGE: RaidPage = {
@@ -102,7 +97,6 @@ const activePeriod = computed<PeriodKey | null>(() => {
 })
 
 function setPeriod(key: PeriodKey): void {
-  if (showMock.value) return
   filter.range = periodRange(key)
   applyFilters()
 }
@@ -142,7 +136,6 @@ function applyRouteQuery(): boolean {
   return true
 }
 
-const canEdit = computed(() => !showMock.value)
 const manualOpen = ref(false)
 
 const tableRef = ref<TableInstance>()
@@ -164,51 +157,7 @@ const expenses = ref<Record<number, RaidExpenses>>({})
 
 let unsubscribe: (() => void) | null = null
 
-/** 示例数据只是排布参考，不参与筛选与分页，所以单独算一页出来 */
-const mockPage = computed<RaidPage>(() => {
-  const rows = MOCK_ROWS.map(mockToRow)
-  const aggregates = rows.reduce(
-    (acc, row) => {
-      if (!row.includeInStats) return acc
-      return {
-        count: acc.count + 1,
-        incomeTotal: acc.incomeTotal + row.income,
-        expenseTotal: acc.expenseTotal + row.expense,
-        netTotal: acc.netTotal + row.net
-      }
-    },
-    { count: 0, incomeTotal: 0, expenseTotal: 0, netTotal: 0 }
-  )
-  return { ...EMPTY_PAGE, rows, total: rows.length, pageSize: rows.length, aggregates }
-})
-
-function mockToRow(row: LedgerRow): LedgerRowData {
-  return {
-    id: row.id,
-    character: row.character,
-    server: row.server,
-    xinfa: row.xinfa,
-    dungeon: row.dungeon,
-    difficulty: row.difficulty === '—' ? '' : row.difficulty,
-    playerCount: row.playerCount,
-    scale: parseDungeonScale(row.dungeon),
-    income: row.income,
-    expense: row.expense,
-    net: row.net,
-    startedAt: row.startedAt,
-    // 示例数据没有明细来源，按「全部是底薪 / 竞拍」呈现，胶囊只是用来试排布
-    endedAt: row.endedAt ?? row.startedAt,
-    note: row.note ?? '',
-    salary: row.income,
-    subsidy: 0,
-    trade: row.expense,
-    status: row.status,
-    source: row.source,
-    includeInStats: row.status !== 'excluded'
-  }
-}
-
-const view = computed<RaidPage>(() => (showMock.value ? mockPage.value : result.value))
+const view = computed<RaidPage>(() => result.value)
 const rows = computed(() => view.value.rows)
 
 function buildFilter(): RaidFilter {
@@ -228,7 +177,6 @@ function buildFilter(): RaidFilter {
 const hasFilter = computed(() => Boolean(filter.character) || Boolean(filter.range))
 
 async function load(): Promise<void> {
-  if (showMock.value) return
   loading.value = true
   try {
     result.value = await window.electronAPI.ledger.query(buildFilter())
@@ -269,16 +217,14 @@ function onSortChange(payload: {
 onMounted(() => {
   applyRouteQuery()
   void load()
-  unsubscribe = window.electronAPI.ledger.onChanged(() => {
-    if (!showMock.value) void load()
-  })
+  unsubscribe = window.electronAPI.ledger.onChanged(() => void load())
 })
 
 // 同一页面内再点一次下钻（比如从统计页换了个角色）也要落筛选，所以监听整串 query
 watch(
   () => route.query,
   () => {
-    if (applyRouteQuery() && !showMock.value) void load()
+    if (applyRouteQuery()) void load()
   }
 )
 
@@ -287,7 +233,7 @@ onUnmounted(() => {
   unsubscribe = null
 })
 
-const characters = computed(() => (showMock.value ? [] : view.value.facets.characters))
+const characters = computed(() => view.value.facets.characters)
 
 /** 门派生出的角色分类已删：心法图标本身就是门派标识（用户 2026-12-11 定） */
 function schoolOf(row: LedgerRowData): string {
@@ -344,8 +290,6 @@ function toggleExpense(row: LedgerRowData): void {
 async function onExpandChange(row: LedgerRowData, expanded: LedgerRowData[]): Promise<void> {
   const opened = expanded.some((item) => item.id === row.id)
   if (!opened || expenses.value[row.id]) return
-  // 示例数据不碰库：它的明细是硬编码的，打 IPC 只会拿到一条空结果
-  if (showMock.value) return
   try {
     const detail = await window.electronAPI.ledger.expenses(row.id)
     expenses.value = { ...expenses.value, [row.id]: detail }
@@ -356,11 +300,11 @@ async function onExpandChange(row: LedgerRowData, expanded: LedgerRowData[]): Pr
 }
 
 function hasExpenseData(id: number): boolean {
-  return Boolean(expenses.value[id]) || (showMock.value && Boolean(MOCK_EXPENSES[id]))
+  return Boolean(expenses.value[id])
 }
 
 function expenseItems(id: number): RaidExpenseItem[] {
-  return expenses.value[id]?.items ?? MOCK_EXPENSES[id]?.items ?? []
+  return expenses.value[id]?.items ?? []
 }
 
 function isEditing(row: LedgerRowData, field: 'income' | 'expense'): boolean {
@@ -369,7 +313,7 @@ function isEditing(row: LedgerRowData, field: 'income' | 'expense'): boolean {
 
 /** 已排除的场次不改金额：它本来就不进统计，改它等于把矛盾藏起来 */
 function canAdjust(row: LedgerRowData): boolean {
-  return canEdit.value && row.status !== 'excluded'
+  return row.status !== 'excluded'
 }
 
 function startEdit(row: LedgerRowData, field: 'income' | 'expense'): void {
@@ -465,7 +409,7 @@ const emptyText = computed(() => {
   if (loading.value) return '正在读取账本…'
   if (!appStore.configured) return '这台机器还没告诉工具游戏装在哪，所以目前不会记录任何场次。'
   if (appStore.config?.missing) return '游戏目录已失效，重选目录后会继续记账，历史记录不受影响。'
-  return '配置好了，打一场副本就会自动出现。'
+  return '配置好了，正常打完一场副本并下线或退出游戏后，账目会自动出现。'
 })
 
 function goSetup(): void {
@@ -473,10 +417,10 @@ function goSetup(): void {
 }
 
 async function askDeleteRaid(row: LedgerRowData): Promise<void> {
-  if (!canEdit.value || deletingId.value !== null) return
+  if (deletingId.value !== null) return
   try {
     await ElMessageBox.confirm(
-      `${row.character} · ${row.dungeon}\n日期：${dateOf(row)} ${timeOf(row)} · 净额：${row.net.toLocaleString('zh-CN')} 金\n\n删除后无法恢复，自动识别产生的记录也不会再被重新导入。`,
+      `${row.character} · ${row.dungeon}\n日期：${dateOf(row)} ${timeOf(row)} · 净额：${row.net.toLocaleString('zh-CN')} 金\n\n删除后无法恢复，之后自动记账也不会把这一场补回来。`,
       '删除这条账目？',
       {
         type: 'warning',
@@ -581,7 +525,6 @@ function goRaidDetail(row: LedgerRowData): void {
               :key="option.key"
               type="button"
               :class="{ active: activePeriod === option.key }"
-              :disabled="showMock"
               @click="setPeriod(option.key)"
             >
               {{ option.label }}
@@ -596,7 +539,6 @@ function goRaidDetail(row: LedgerRowData): void {
             size="small"
             placeholder="全部角色"
             clearable
-            :disabled="showMock"
             @change="applyFilters"
           >
             <el-option v-for="name in characters" :key="name" :label="name" :value="name" />
@@ -610,22 +552,16 @@ function goRaidDetail(row: LedgerRowData): void {
             value-format="YYYY-MM-DD"
             start-placeholder="开始日期"
             end-placeholder="结束日期"
-            :disabled="showMock"
             @change="applyFilters"
           />
 
           <div class="spacer" />
-
-          <el-button v-if="showMock" link type="info" @click="showMock = !showMock">
-            看空态
-          </el-button>
 
           <el-tooltip content="人工补记一场：忘了开工具也能入账" placement="top">
             <span>
               <el-button
                 size="small"
                 type="primary"
-                :disabled="showMock"
                 data-testid="manual-button"
                 @click="manualOpen = true"
               >
@@ -829,7 +765,6 @@ function goRaidDetail(row: LedgerRowData): void {
               <template #default="{ row }">
                 <el-button link type="primary" size="small" @click="goRaidDetail(row)">查看</el-button>
                 <el-button
-                  v-if="canEdit"
                   link
                   type="danger"
                   size="small"
@@ -860,8 +795,8 @@ function goRaidDetail(row: LedgerRowData): void {
             <li class="empty-step">
               <span class="step-index">2</span>
               <div class="step-text">
-                <span class="step-title">正常打完一场副本</span>
-                <span class="step-desc">游戏写入金团记录时，工具自动收下来</span>
+                <span class="step-title">正常打完一场副本并下线</span>
+                <span class="step-desc">聊天记录落盘后，工具自动识别入账</span>
               </div>
             </li>
             <li class="empty-step">
@@ -874,9 +809,6 @@ function goRaidDetail(row: LedgerRowData): void {
           </ol>
 
           <el-button type="primary" @click="goSetup">去配置游戏目录</el-button>
-          <el-button v-if="isDev" link type="info" @click="showMock = !showMock">
-            {{ showMock ? '看空态' : '看示例数据' }}
-          </el-button>
         </div>
 
         <!-- 有筛选但没命中：给一条退路，别把人扔回新手引导 -->
@@ -887,31 +819,26 @@ function goRaidDetail(row: LedgerRowData): void {
         </div>
 
         <div v-if="rows.length > 0 || hasFilter" class="pager">
-          <span v-if="showMock" class="pager-note">示例数据不分页</span>
-          <template v-else>
-            <span class="pager-note">
-              共 {{ view.total }} 条，全部合计
-              <GoldText :value="view.aggregates.netTotal" show-plus size="sm" />
-            </span>
-            <el-pagination
-              v-model:current-page="page"
-              v-model:page-size="pageSize"
-              :total="view.total"
-              :page-sizes="[20, 50, 100, 200]"
-              layout="sizes, prev, pager, next"
-              size="small"
-              background
-              @current-change="load"
-              @size-change="applyFilters"
-            />
-          </template>
+          <span class="pager-note">
+            共 {{ view.total }} 条，全部合计
+            <GoldText :value="view.aggregates.netTotal" show-plus size="sm" />
+          </span>
+          <el-pagination
+            v-model:current-page="page"
+            v-model:page-size="pageSize"
+            :total="view.total"
+            :page-sizes="[20, 50, 100, 200]"
+            layout="sizes, prev, pager, next"
+            size="small"
+            background
+            @current-change="load"
+            @size-change="applyFilters"
+          />
         </div>
       </section>
     </div>
   </PageShell>
 
-  <!-- 拆分 / 合并 / 最近改账三个入口已按 2026-12-11 的精简要求撤下：
-       对应 IPC 仍留在主进程，需要时在工具栏加回按钮即可 -->
   <ManualRaidDialog v-model="manualOpen" @done="load" />
 </template>
 

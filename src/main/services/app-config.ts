@@ -77,7 +77,7 @@ function normalizeDir(raw: unknown): GameDir | null {
     root,
     dataDir,
     label,
-    // valid 表示"五项校验全过"；软性项没过也允许保存，只是标待诊断
+    // valid 表示"目录校验全过"；只有提醒项未过也允许保存，界面显示「已配置（有提醒）」
     valid: record.valid !== false,
     checkedAt
   }

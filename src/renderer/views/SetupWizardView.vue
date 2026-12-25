@@ -14,7 +14,7 @@ const router = useRouter()
 /** 用户选中的目录；空串表示还没选 */
 const selected = ref('')
 const label = ref('正式服')
-/** 主进程给出的检查结论：定位到哪、五项过没过 */
+/** 主进程给出的检查结论：定位到哪、四项过没过 */
 const inspection = ref<GameDirInspection | null>(null)
 const picking = ref(false)
 const saving = ref(false)
@@ -47,7 +47,7 @@ const alertType = computed(() => {
   return softOnly.value ? 'warning' : 'success'
 })
 
-const saveLabel = computed(() => (softOnly.value ? '仍然保存（标记为待诊断）' : '保存并开始记账'))
+const saveLabel = computed(() => (softOnly.value ? '仍然保存（有提醒）' : '保存并开始记账'))
 
 async function chooseDirectory(): Promise<void> {
   picking.value = true
@@ -103,7 +103,7 @@ async function cancel(): Promise<void> {
           <div class="body">
             <p class="label">选择剑三安装目录</p>
             <p class="hint">
-              选游戏根目录、bin 或 interface 都行，工具会在上下两层里自己找到 MY#DATA。
+              选游戏根目录、bin 或 interface 都行，工具会在上下两层里找到 MY#DATA，并确认里面有茗伊角色数据。
             </p>
           </div>
         </li>
@@ -111,7 +111,7 @@ async function cancel(): Promise<void> {
           <span class="index">2</span>
           <div class="body">
             <p class="label">确认检查结果</p>
-            <p class="hint">硬性项没过就不让存；只有软性项没过（比如还没打过本）可以存，标成「待诊断」。</p>
+            <p class="hint">“目录结构”等硬性项必须通过；如果提示没找到角色数据，先在游戏里登录一次再回来选。</p>
           </div>
         </li>
       </ol>
@@ -131,7 +131,7 @@ async function cancel(): Promise<void> {
           v-model="label"
           maxlength="12"
           show-word-limit
-          placeholder="如「正式服」「怀旧服」"
+          placeholder="如「正式服」"
           class="label-input"
         />
       </div>
@@ -149,7 +149,7 @@ async function cancel(): Promise<void> {
       </div>
 
       <p class="footnote">
-        检查过程只读目录、不写不改。环境检测报告与失效复检分别在 E01-S4、E01-S3。
+        检查过程只读目录、不写不改。保存后会立即开始监听游戏目录，角色下线或退出游戏时自动补账。
       </p>
     </div>
   </PageShell>

@@ -101,6 +101,43 @@ async function changeSchool(row: CharacterRow, school: string): Promise<void> {
   }
 }
 
+/** 金币来源提示：明确区分手动值、茗伊快照和同步时刻 */
+function goldTitle(row: CharacterRow): string {
+  if (row.goldManual) {
+    return row.goldUpdatedAt
+      ? `手动记录于 ${new Date(row.goldUpdatedAt).toLocaleString('zh-CN')}，自动同步不会覆盖`
+      : '手动记录，自动同步不会覆盖'
+  }
+  if (row.goldSnapshotAt) {
+    return `最近快照于 ${new Date(row.goldSnapshotAt).toLocaleString('zh-CN')}（非实时，登录/下线时由茗伊写入，可手动修正）`
+  }
+  if (row.goldUpdatedAt) {
+    return `更新于 ${new Date(row.goldUpdatedAt).toLocaleString('zh-CN')}（自动读取自游戏，可手动修正）`
+  }
+  return '尚未记录，可直接输入背包现有金币'
+}
+
+/** 解除手动锁：下次启动或角色下线同步时会重新按游戏快照更新金币 */
+async function restoreGoldAuto(row: CharacterRow): Promise<void> {
+  if (savingGoldId.value !== null) return
+  savingGoldId.value = row.id
+  try {
+    const result = await window.electronAPI.character.setGoldAuto(row.id)
+    if (!result.ok) {
+      ElMessage.error('角色不存在，可能已被删除')
+      await load()
+      return
+    }
+    await load()
+    ElMessage.success(`${row.name} 已恢复自动同步，下次读取游戏快照后更新`)
+  } catch (error) {
+    console.error('[characters] 恢复金币自动同步失败', error)
+    ElMessage.error('操作失败，详情见日志')
+  } finally {
+    savingGoldId.value = null
+  }
+}
+
 /** 更新背包金币：仅 0 ~ 10 亿整数，失败重新加载恢复真实值 */
 async function changeGold(row: CharacterRow, value: number | undefined): Promise<void> {
   if (savingGoldId.value !== null) return
@@ -300,15 +337,22 @@ onUnmounted(() => {
             :controls="false"
             size="small"
             :disabled="savingGoldId === row.id"
-            :title="
-              row.goldUpdatedAt
-                ? `更新于 ${new Date(row.goldUpdatedAt).toLocaleString('zh-CN')}（自动读取自游戏，可手动修正）`
-                : '尚未记录，可直接输入背包现有金币'
-            "
+            :title="goldTitle(row)"
             data-testid="gold-input"
             @click.stop
             @change="(value: number | undefined) => changeGold(row, value)"
           />
+          <el-button
+            v-if="row.goldManual"
+            link
+            type="primary"
+            size="small"
+            class="gold-auto-link"
+            data-testid="gold-auto-restore"
+            @click.stop="restoreGoldAuto(row)"
+          >
+            恢复自动
+          </el-button>
         </template>
       </el-table-column>
       <el-table-column label="计入合计" width="88" align="center">
@@ -357,7 +401,7 @@ onUnmounted(() => {
 
       <template #empty>
         <el-empty
-          description="还没有角色档案。配置游戏目录、导入过一次账本之后，角色会自己出现在这里。"
+          description="还没有角色档案。配置游戏目录、自动记过一笔账或手动补记之后，角色会出现在这里。"
           :image-size="96"
         />
       </template>
@@ -451,6 +495,13 @@ onUnmounted(() => {
 .gold-input :deep(.el-input__inner) {
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+
+.gold-auto-link {
+  height: auto;
+  padding: 0;
+  font-size: 12px;
+  line-height: 1.4;
 }
 
 .last-time {

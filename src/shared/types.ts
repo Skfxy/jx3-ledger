@@ -9,20 +9,6 @@
 
 import type { DungeonScale } from './dungeon-scale'
 
-/** 区服 */
-export interface Server {
-  id: string
-  name: string
-}
-
-/** 心法（门派内功） */
-export interface School {
-  id: string
-  name: string
-  forceId?: number
-  forceName?: string
-}
-
 /** 游戏目录配置：只支持一个，正式服（旗舰 / 无界），不含怀旧服 */
 export interface GameDir {
   id: string
@@ -38,103 +24,14 @@ export interface GameDir {
   checkedAt?: string
 }
 
-/** 角色档案 */
-export interface Character {
-  id: number
-  name: string
-  server: string
-  /** 心法，如「北傲诀」 */
-  school?: string
-  /** 心法是否已经用户确认，确认后不再自动推断 */
-  schoolConfirmed: boolean
-  /** MY#DATA 下的角色目录名，用于与文件绑定 */
-  roleDir?: string
-  note?: string
-  createdAt: string
-  updatedAt: string
-}
-
 /** 场次状态 */
 export type RaidStatus = 'draft' | 'confirmed' | 'excluded'
 
 /** 场次来源 */
 export type RaidSource = 'auto' | 'manual'
 
-/** 一场副本 */
-export interface Raid {
-  id: number
-  characterId: number
-  dungeonName: string
-  difficulty?: string
-  startedAt: string
-  endedAt?: string
-  /** 推断人数，UI 上必须标注为推断值 */
-  playerCount?: number
-  playerCountConfirmed: boolean
-  includeInStats: boolean
-  status: RaidStatus
-  source: RaidSource
-  sourceFile?: string
-  contentHash?: string
-  incomeTotal: number
-  expenseTotal: number
-  netTotal: number
-  note?: string
-  createdAt: string
-  updatedAt: string
-}
-
-/** 掉落/拍卖明细的一条 */
-export interface RaidLoot {
-  id: number
-  raidId: number
-  recordKey?: string
-  itemName?: string
-  /** 品质 1..5 */
-  quality?: number
-  /** 掉落来源 BOSS */
-  sourceNpc?: string
-  /** 买家 */
-  buyer?: string
-  price: number
-  category: 'loot' | 'subsidy' | 'manual'
-  /** 0 表示非物品的手动记录 */
-  nUiId?: number
-  occurredAt?: string
-}
-
 /** 收支方向 */
 export type AccountDirection = 'income' | 'expense'
-
-/** 收支类型 */
-export type AccountKind = 'salary' | 'subsidy' | 'trade' | 'system' | 'manual'
-
-/** 收支明细的一条 */
-export interface RaidAccount {
-  id: number
-  raidId: number
-  recordKey?: string
-  characterName: string
-  /** 交易对方，'System' 表示系统收支 */
-  counterparty?: string
-  direction: AccountDirection
-  amount: number
-  kind: AccountKind
-  mapId?: number
-  occurredAt?: string
-}
-
-/** 导入日志 */
-export interface ImportLog {
-  id: number
-  filePath: string
-  contentHash: string
-  importKey: string
-  parsedAt: string
-  status: 'success' | 'parse_error' | 'skipped' | 'duplicate'
-  errorMessage?: string
-  rawCopyPath?: string
-}
 
 /** 应用运行状态：采集层是否在工作 */
 export type CollectorState = 'unconfigured' | 'idle' | 'watching' | 'raid_active'
@@ -216,15 +113,14 @@ export type SaveGameDirError =
   | 'VALIDATION_FAILED'
   | 'WRITE_FAILED'
 
-/** 校验项级别：硬性失败不许保存，软性失败只标"待诊断" */
+/** 校验项级别：硬性失败不许保存，提醒项失败只显示警告 */
 export type CheckLevel = 'hard' | 'soft'
 
-/** 五项校验的稳定 id，UI 与测试都按它断言，不依赖顺序 */
+/** 目录校验的稳定 id，UI 与测试都按它断言，不依赖顺序 */
 export type GameDirCheckId =
   | 'readable'
   | 'my-data'
   | 'character-data'
-  | 'sample-parse'
   | 'tree-writable'
 
 /** 一条校验结论 */
@@ -238,14 +134,12 @@ export interface GameDirCheck {
   message?: string
 }
 
-/** 一次目录检查的完整结论，定位结果与五项校验都在里面 */
+/** 一次目录检查的完整结论，定位结果与四项校验都在里面 */
 export interface GameDirInspection {
   /** 定位到的 MY#DATA；没定位到为 null */
   dataDir: string | null
   /** MY#DATA 下的角色目录数 */
   characterCount: number
-  /** 各角色 userdata/gkp 下的 .jx3dat 文件数 */
-  recordCount: number
   checks: GameDirCheck[]
   /** 硬性项全过才允许保存 */
   canSave: boolean
@@ -476,23 +370,6 @@ export interface RaidDetailData {
   sources: RaidDetailSource[]
 }
 
-/**
- * 场次的明细行：掉落与收支合成一条时间线，供拆分对话框勾选
- */
-export interface RaidDetailRow {
-  /** 来自哪张表，拆分时按它回写 */
-  kind: 'loot' | 'account'
-  id: number
-  /** 主文案：物品名 / 收支类型 */
-  label: string
-  /** 副文案：买家 / 交易对方 */
-  detail: string
-  amount: number
-  /** 收支方向；掉落行为 null（价格是拍出价，不是本人的收入或支出） */
-  direction: AccountDirection | null
-  occurredAt: string | null
-}
-
 /** 一场里本角色买下的一件东西：只保留「多少钱买了什么」 */
 export interface RaidExpenseItem {
   /** 装备名；对不上具体物品时是兜底文案 */
@@ -511,7 +388,7 @@ export interface RaidExpenses {
   total: number
 }
 
-/** 一次改账（合并 / 拆分）的结果：失败时 reason 直接给用户看 */
+/** 一次改金额的结果：失败时 reason 直接给用户看 */
 export type EditResult =
   | { ok: true; logId: number; raidId: number }
   | { ok: false; reason: string }
@@ -519,7 +396,7 @@ export type EditResult =
 /** 人工记一笔的表单内容；金额单位金，主进程再校验一遍 */
 export interface ManualRaidInput {
   characterName: string
-  /** 留空按「未知」存，和自动导入取不到区服时一致 */
+  /** 留空按「未知」存，和自动记账取不到区服时一致 */
   server: string
   /** 心法；空串表示没填 */
   school: string
@@ -533,7 +410,7 @@ export interface ManualRaidInput {
 
 /**
  * 人工新建的结果。
- * 不复用 `EditResult`：那个带 `logId`，而新建一笔没有可撤销的改账快照，硬塞一个 0 会骗人。
+ * 不复用 `EditResult`：那个带 `logId`，而新建一笔没有改金额留痕，硬塞一个 0 会骗人。
  */
 export type ManualRaidResult = { ok: true; raidId: number } | { ok: false; reason: string }
 
@@ -542,17 +419,6 @@ export interface DeleteResult {
   ok: boolean
   reason?: string
   deletedRaids?: number
-}
-
-/** 操作记录一条，用于「最近操作」列表与撤销 */
-export interface EditLogEntry {
-  id: number
-  op: 'merge' | 'split' | 'adjust' | 'unknown'
-  /** 给人看的一句话，主进程拼好，渲染层不自己拼 */
-  summary: string
-  createdAt: string
-  /** 已被撤销过就不能再撤（撤销本身也写一条记录） */
-  undone: boolean
 }
 
 /** 角色页的一行：档案 + 他在账本里的成绩 */
@@ -566,14 +432,18 @@ export interface CharacterRow {
   schoolHint: string
   /** 心法是否用户确认过 */
   schoolConfirmed: boolean
-  /** MY#DATA 下的角色目录，用来和文件绑定 */
+  /** MY#DATA 下的角色目录，用来和游戏数据绑定 */
   roleDir: string
   /** 背包现有金币（单位：金） */
   gold: number
   /** 是否计入角色页的背包金币合计 */
   goldIncluded: boolean
+  /** 是否手动记录过（手动值不会被自动同步覆盖） */
+  goldManual: boolean
   /** 金币最近更新时间（ISO）；从未记录为 null */
   goldUpdatedAt: string | null
+  /** 茗伊快照里自带的数据时间（ISO）；无快照或旧数据为 null */
+  goldSnapshotAt: string | null
   raidCount: number
   incomeTotal: number
   expenseTotal: number

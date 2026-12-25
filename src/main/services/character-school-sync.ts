@@ -59,7 +59,7 @@ export function syncSchoolsFromPresence(db: Db, dataDir: string): number {
     'SELECT id FROM characters WHERE name = ? AND server = ? AND school_confirmed = 0'
   )
   const byId = db.prepare('SELECT school, school_confirmed, school_hint FROM characters WHERE id = ?')
-  // 只允许改未确认、且当前为空或仍是自动推断出的合法心法；导入/手填的未知值一律不动
+  // 只允许改未确认、且当前为空或仍是自动推断出的合法心法；手工改过的未知值一律不动
   const update = db.prepare(
     `UPDATE characters SET school = ?, updated_at = ?
       WHERE id = ? AND school_confirmed = 0
@@ -124,6 +124,13 @@ export interface CurrentRoleCharacterSyncResult {
   schoolHint: string | null
 }
 
+interface SyncCharacterRow {
+  id: number
+  school: string | null
+  school_confirmed: number
+  role_dir: string | null
+}
+
 /**
  * 当前登录角色同步：把监听到的角色追加进 characters，并顺手适配心法。
  *
@@ -143,11 +150,19 @@ export function syncCurrentRoleCharacter(
   const roleDir = /^\d+$/.test(role.guid) ? `${role.guid}@zhcn_hd` : null
   const now = new Date().toISOString()
 
-  const existing = db
-    .prepare('SELECT id, school, school_confirmed, role_dir FROM characters WHERE name = ? AND server = ?')
-    .get(name, server) as
-    | { id: number; school: string | null; school_confirmed: number; role_dir: string | null }
-    | undefined
+  // 优先按 role_dir 找已有角色，避免同一 guid 因名字变化再建一条
+  const byRoleDir = roleDir
+    ? (db
+        .prepare(
+          'SELECT id, school, school_confirmed, role_dir FROM characters WHERE role_dir = ? LIMIT 1'
+        )
+        .get(roleDir) as SyncCharacterRow | undefined)
+    : undefined
+  const existing =
+    byRoleDir ??
+    (db
+      .prepare('SELECT id, school, school_confirmed, role_dir FROM characters WHERE name = ? AND server = ?')
+      .get(name, server) as SyncCharacterRow | undefined)
 
   let id: number
   let created = false

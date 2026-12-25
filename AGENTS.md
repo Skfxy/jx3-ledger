@@ -1,20 +1,21 @@
 # JX3 Ledger - AI编码指令
 
 > 本文件为AI编码助手提供项目上下文和编码规范
-> 最后更新：2026-12-04
+> 最后更新：2026-12-25
 
 ---
 
 ## 项目简介
 
-剑网三副本账本桌面工具：读取茗伊插件（MY_GKP）的金团记录，自动把每场 10 人以上 PVE 副本的工资与花费记进本地账本。
+剑网三本地账本桌面工具：只读茗伊插件的聊天记录库、角色基础信息与金币快照，自动把每场 PVE 副本的工资与花费记进本地账本。
 
 **目标用户**：经常打金团的剑网三 PVE 玩家
 
 **核心价值**
-- 打完就自动有一笔账，不用再手动抄金团面板
+- 打完并下线落盘后自动有一笔账，不用再手动抄金团面板
 - 多角色、多心法、多区服统一归档
-- 收支、掉落、净收益一眼看清，支持手动修正与追加
+- 收支、净收益一眼看清，支持行内改金额、手动补记与删除
+- 自动适配角色心法，展示并维护角色背包金币
 
 ---
 
@@ -31,21 +32,20 @@
 
 | 类别 | 技术 | 版本 | 说明 |
 |---|---|---|---|
-| 桌面框架 | Electron | ^31.0.0 | |
-| 前端 | Vue 3 | ^3.5.0 | `<script setup>` + 组合式 API |
-| 语言 | TypeScript | ~5.4.5 | 严格模式 |
-| UI 库 | Element Plus | ^2.8.0 | 中文桌面端组件库 |
-| 状态管理 | Pinia | ^2.2.0 | |
-| 路由 | vue-router | ^4.4.0 | |
-| 数据库 | SQLite (better-sqlite3) | ^11.0.0 | 原生模块，需 electron-rebuild |
-| 图表 | ECharts + vue-echarts | ^5.5.0 | |
-| 构建 | electron-vite + @vitejs/plugin-vue | ^2.3.0 | |
-| 文件监听 | chokidar | ^3.6.0 | `awaitWriteFinish` 必开 |
-| 编码转换 | iconv-lite | ^0.6.3 | GBK → UTF-8 |
-| Lua 解析 | luadata | latest | 解析 `.jx3dat` 的 Lua table |
-| 打包 | electron-builder | ^24.0.0 | |
+| 桌面框架 | Electron | ^36.9.5 | |
+| 前端 | Vue 3 | ^3.5.13 | `<script setup>` + 组合式 API |
+| 语言 | TypeScript | ~5.6.3 | 严格模式 |
+| UI 库 | Element Plus | ^2.9.1 | 中文桌面端组件库 |
+| 状态管理 | Pinia | ^2.3.0 | |
+| 路由 | vue-router | ^4.5.0 | |
+| 数据库 | SQLite (better-sqlite3) | ^13.2.0 | 预编译 N-API，无需 electron-rebuild |
+| 日期 | dayjs | ^1.11.13 | |
+| 导出 | exceljs | ^4.4.0 | Excel / CSV / HTML |
+| 构建 | electron-vite + @vitejs/plugin-vue | ^2.3.0 / ^5.2.1 | |
+| 编码转换 | iconv-lite | ^0.6.3 | GBK → UTF-8（`info.jx3dat`） |
+| 打包 | electron-builder | ^24.13.3 | |
 
-**脚手架基线**：沿用本机 `C:\Users\xnyf\Desktop\vue-temp` 已验证的配置（Vue 3.5 + Element Plus + Pinia + vue-router + Vite 5 + TS + vitest + eslint/prettier + unplugin-vue-components/icons），把 Renderer 部分迁进来，再套 electron-vite 的主进程与 preload。**注意**：`vue-temp` 是 `"type": "module"`，主进程打包为 CJS 时会冲突，需在主进程侧单独指定输出格式。
+**注意**：数据源只走茗伊聊天记录库（`userdata/chat_log/chatlog_*.v2.db`）与角色 Info / 统计快照，不再解析金团 `.jx3dat`，也不再依赖 `chokidar` 或 Lua 解析库。
 
 ---
 
@@ -55,11 +55,11 @@
 jx3-ledger/
 ├── AGENTS.md
 ├── doc/
-│   ├── plan.md               # 开发计划
-│   ├── requirements.md       # 需求规格与验收标准
-│   ├── architecture.md       # 采集管线与状态机
-│   ├── data-format.md        # 茗伊数据格式（源码校正版）
-│   └── decisions.md          # 技术决策记录
+│   ├── plan.md               # 当前开发说明
+│   ├── requirements.md       # 当前需求与验收口径
+│   ├── architecture.md       # 聊天记录采集、角色识别与金币同步
+│   ├── data-format.md        # 茗伊聊天库 / 角色数据格式
+│   └── decisions.md          # 技术决策记录（含历史方案说明）
 ├── src/
 │   ├── main/                 # 主进程（Node 环境）
 │   │   ├── index.ts
@@ -67,27 +67,29 @@ jx3-ledger/
 │   │   ├── database/         # SQLite：schema、migrations、各表操作
 │   │   ├── ipc/              # IPC handler，按域拆分
 │   │   └── services/
-│   │       ├── game-dir.ts          # 目录配置、校验、MY#DATA 定位、失效复检
-│   │       ├── game-watcher.ts      # 进程探测、进本/出本判定
-│   │       ├── gkp-watcher.ts       # 目录监听、归档检测
-│   │       ├── gkp-snapshot.ts      # 快照复制（防半写）
-│   │       ├── gkp-parser.ts        # GBK 解码 + Lua 解析 + 字段归一化
-│   │       ├── raid-assembler.ts    # 记录 → 场次 → 账本条目
-│   │       ├── school-infer.ts      # 心法推断链
-│   │       ├── diagnostics.ts       # 环境检测报告
-│   │       └── exporter.ts          # CSV / Excel / 图片
+│   │       ├── game-dir.ts          # 目录配置、校验、MY#DATA 定位、角色目录识别
+│   │       ├── collectors.ts        # 聊天监听 + 当前角色轮询统一生命周期
+│   │       ├── chatlog-reader.ts    # 聊天库只读快照
+│   │       ├── chatlog-parse.ts     # 聊天信号解析
+│   │       ├── chatlog-ledger.ts    # 聊天信号 → 场次账本
+│   │       ├── current-role.ts      # 当前登录角色识别
+│   │       ├── character-repair.ts  # 占位角色名修复与合并
+│   │       ├── character-school*.ts # 心法识别、同步与持久化
+│   │       ├── role-gold-sync.ts    # 背包金币快照同步
+│   │       ├── env-report.ts        # 环境检测报告
+│   │       └── export-*.ts          # 账本导出
 │   ├── preload/
 │   │   └── index.ts          # 仅暴露白名单 API
 │   ├── renderer/             # Vue 3
-│   │   ├── views/            # LedgerView / RaidDetail / Characters / Statistics / Settings / SetupWizard
-│   │   ├── components/       # RecordTable / RaidCard / ManualEntryDialog / FloatingBall
+│   │   ├── views/            # LedgerView / RaidDetailView / CharactersView / StatisticsView / SettingsView / SetupWizardView
+│   │   ├── components/       # 通用组件与手动补记弹窗等
 │   │   ├── stores/           # Pinia
 │   │   ├── router/
 │   │   └── styles/
 │   └── shared/
 │       ├── types.ts          # 主/渲染共享类型
 │       └── constants.ts
-├── resources/                # 图标、字体等离线资源
+├── resources/                # 托盘等离线资源
 ├── electron-builder.yml
 ├── electron.vite.config.ts
 ├── package.json
@@ -118,8 +120,8 @@ jx3-ledger/
 |---|---|---|
 | 组件 | PascalCase | `RaidDetail.vue` |
 | 组合式函数 | camelCase + `use` 前缀 | `useLedgerFilter.ts` |
-| 服务/工具 | kebab-case | `gkp-parser.ts` |
-| 常量 | UPPER_SNAKE_CASE | `MIN_RAID_SIZE` |
+| 服务/工具 | kebab-case | `chatlog-ledger.ts` |
+| 常量 | UPPER_SNAKE_CASE | `CHAT_LOG_SUBDIR` |
 | 数据库表 | snake_case 复数 | `raid_accounts` |
 
 ### 代码风格
@@ -162,10 +164,10 @@ npm run test:unit        # vitest
 
 ## 开发纪律
 
-- **解析器先写测试再写实现**。手搓几个 `.jx3dat` 样本（含 GBK 中文、`bDelete=true`、`szPlayer='System'`、负数金额、缺字段的坏文件）放进 `test/fixtures/`
-- **任何字段访问都要容错**。茗伊升级改字段是常态，解析失败必须降级成"本场待人工确认"，而不是崩溃或静默丢数据
-- **原始文件留档**。解析过的归档文件复制一份进 `%APPDATA%/jx3-ledger/sources/`，出问题能回溯
-- **幂等**。同一文件重复扫描不得产生第二条账本记录，唯一键见 `data-format.md` 第 8 节
+- **聊天库解析先写测试再写实现**。样本覆盖系统/房间频道、拍团分配、补贴、负数金额、缺字段与乱码等情况，放进 `tests/` 的临时夹具
+- **任何外部字段访问都要容错**。茗伊升级改字段是常态，解析失败必须降级为跳过或提醒，而不是崩溃或静默丢数据
+- **只读与快照**。聊天库与统计库先复制到临时目录或只读打开，绝不写入游戏目录
+- **幂等**。同一聊天记录/同一场次重复扫描不得产生第二条账本记录（`content_hash` / 聊天唯一键）
 
 ---
 
@@ -176,10 +178,9 @@ npm run test:unit        # vitest
 - 禁止在渲染进程操作数据库或文件系统
 - 禁止写入游戏目录
 - 禁止任何网络请求（包括"检查更新"）
-- 禁止把 `bDelete=true` 的记录当作有效数据
-- 禁止把 `szPlayer === 'System'` 的收支算进个人工资
-- 禁止在没有快照的情况下直接解析游戏正在写的文件
-- 禁止提交 `node_modules`、`out`、`dist`
+- 禁止恢复已撤下的合并 / 拆分 / 撤销 / 最近改账 IPC 与弹窗入口
+- 禁止恢复开发用示例数据（MOCK）与旧 GKP 金团 `.jx3dat` 解析链路
+- 禁止提交 `node_modules`、`out`、`dist`、`release`
 - 禁止忽略 TypeScript 报错、禁止 `@ts-ignore`
 
 ---

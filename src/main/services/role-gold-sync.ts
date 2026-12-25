@@ -12,6 +12,8 @@ export interface GameGoldEntry {
   name: string
   server: string
   gold: number
+  /** 茗伊快照里记录的数据时间（ISO）；结构化表没有时间时为 null */
+  snapshotAt?: string | null
 }
 
 type MyBinaryValue = number | string | boolean | null | { [key: string]: MyBinaryValue }
@@ -19,6 +21,11 @@ type MyBinaryValue = number | string | boolean | null | { [key: string]: MyBinar
 export interface RoleStatGold {
   guid: string
   gold: number
+}
+
+export interface RoleStatSnapshot extends RoleStatGold {
+  /** 茗伊角色统计自己记录的快照时间（不是文件 mtime，也不是同步时刻） */
+  snapshotAt: string | null
 }
 
 /**
@@ -171,8 +178,7 @@ function toFiniteNumber(value: MyBinaryValue | undefined): number | null {
   return value
 }
 
-/** 从 tAlertTodayVal 二进制值中提取 d.money 的当前金币（单位：金，向下取整） */
-export function parseRoleStatGold(buffer: Buffer): RoleStatGold | null {
+function parseRoleStatSnapshotValue(buffer: Buffer): RoleStatSnapshot | null {
   try {
     const root = decodeMyBinaryValue(buffer, { offset: 0 })
     if (!isBinaryRecord(root)) return null
@@ -194,10 +200,26 @@ export function parseRoleStatGold(buffer: Buffer): RoleStatGold | null {
     if (!Number.isInteger(gold) || gold < 0 || gold > MAX_CHARACTER_GOLD) return null
 
     const guid = typeof d.guid === 'string' ? d.guid.trim() : ''
-    return { guid, gold }
+    let snapshotAt: string | null = null
+    const timeValue = toFiniteNumber(d.time) ?? toFiniteNumber(d.nTime)
+    if (timeValue !== null && timeValue >= 946684800 && timeValue <= Date.now() / 1000 + 86400 * 2) {
+      snapshotAt = new Date(timeValue * 1000).toISOString()
+    }
+    return { guid, gold, snapshotAt }
   } catch {
     return null
   }
+}
+
+/** 从 tAlertTodayVal 二进制值中提取 d.money、guid 以及快照时间 */
+export function parseRoleStatSnapshot(buffer: Buffer): RoleStatSnapshot | null {
+  return parseRoleStatSnapshotValue(buffer)
+}
+
+/** 从 tAlertTodayVal 二进制值中提取 d.money 的当前金币（单位：金，向下取整） */
+export function parseRoleStatGold(buffer: Buffer): RoleStatGold | null {
+  const snapshot = parseRoleStatSnapshotValue(buffer)
+  return snapshot ? { guid: snapshot.guid, gold: snapshot.gold } : null
 }
 
 function quoteIdent(name: string): string {
@@ -257,9 +279,15 @@ function readRoleStatEntriesFromDb(db: Db): GameGoldEntry[] {
       if (Buffer.isBuffer(raw)) buffer = raw
       else if (raw instanceof Uint8Array) buffer = Buffer.from(raw)
       if (!buffer || buffer.length === 0) continue
-      const parsed = parseRoleStatGold(buffer)
+      const parsed = parseRoleStatSnapshot(buffer)
       if (!parsed) continue
-      entries.push({ guid: parsed.guid, name: '', server: '', gold: parsed.gold })
+      entries.push({
+        guid: parsed.guid,
+        name: '',
+        server: '',
+        gold: parsed.gold,
+        snapshotAt: parsed.snapshotAt
+      })
     }
   }
   return entries
@@ -312,7 +340,7 @@ export function readGoldEntriesFromDb(db: Db): GameGoldEntry[] {
       const gold = typeof rawGold === 'number' ? rawGold : Number(rawGold)
       if (!Number.isInteger(gold) || gold < 0 || gold > MAX_CHARACTER_GOLD) continue
       if (!guid && !name) continue
-      entries.push({ guid, name, server, gold })
+      entries.push({ guid, name, server, gold, snapshotAt: null })
     }
   }
   return entries
@@ -353,56 +381,133 @@ export function readGameGoldEntries(dataDir: string): GameGoldEntry[] {
   return entries
 }
 
-/** 只读当前角色自己的 userdata.db，供在线期间轻量轮询金币 */
-export function readCharacterGoldFromGame(dataDir: string, guid: string): number | null {
+export interface CharacterGoldSnapshot {
+  gold: number
+  snapshotAt: string | null
+}
+
+interface CachedSnapshot {
+  signature: string
+  value: CharacterGoldSnapshot | null
+}
+
+/** 文件 -> 上次解析结果；mtime/size 没变就不再打开 SQLite */
+const snapshotCache = new Map<string, CachedSnapshot>()
+
+/** 手动恢复自动同步后清掉缓存，让下一轮轮询重新读一次 */
+export function clearGoldSnapshotCache(): void {
+  snapshotCache.clear()
+}
+
+function locateRoleUserdata(dataDir: string, guid: string): { file: string; signature: string } | null {
   if (!guid || !existsSync(dataDir)) return null
   for (const entry of readDirSafe(dataDir)) {
     if (!entry.isDirectory()) continue
     if (entry.name !== guid && !entry.name.startsWith(`${guid}@`)) continue
     const file = join(dataDir, entry.name, 'userdata', 'userdata.db')
-    if (!existsSync(file)) continue
-    const found = withReadonlyCopy(
-      file,
-      (db) => readRoleStatEntriesFromDb(db).find((item) => item.guid === guid) ?? null,
-      null
-    )
-    if (found) return found.gold
+    try {
+      if (!existsSync(file)) continue
+      const stat = statSync(file)
+      if (!stat.isFile() || stat.size <= 0) continue
+      return { file, signature: `${stat.mtimeMs}:${stat.size}` }
+    } catch {
+      // 文件正在被游戏改写时跳过这一轮
+    }
   }
   return null
 }
 
+/** 只读当前角色自己的 userdata.db；文件 mtime/size 未变时直接返回缓存 */
+export function readCharacterGoldSnapshot(dataDir: string, guid: string): CharacterGoldSnapshot | null {
+  const located = locateRoleUserdata(dataDir, guid)
+  if (!located) return null
+  const cached = snapshotCache.get(located.file)
+  if (cached && cached.signature === located.signature) return cached.value
+
+  const found = withReadonlyCopy(
+    located.file,
+    (db) => {
+      const hit = readRoleStatEntriesFromDb(db).find((item) => item.guid === guid)
+      if (!hit) return null
+      return { gold: hit.gold, snapshotAt: hit.snapshotAt ?? null }
+    },
+    null
+  )
+  snapshotCache.set(located.file, { signature: located.signature, value: found })
+  return found
+}
+
+/** 只读当前角色自己的 userdata.db，返回金币数（兼容旧调用） */
+export function readCharacterGoldFromGame(dataDir: string, guid: string): number | null {
+  return readCharacterGoldSnapshot(dataDir, guid)?.gold ?? null
+}
+
+function isSnapshotTooOld(existing: string | null, incoming: string | null): boolean {
+  if (!incoming) return existing !== null
+  if (!existing) return false
+  // ISO（UTC）字符串可直接字典序比较；同一时刻不重复覆盖
+  return incoming <= existing
+}
+
 /**
- * 把扫描到的金币同步到 characters；只更新有变化的角色，返回更新条数。
- * 只写 `gold / gold_updated_at / updated_at`，不动 `gold_included`。
+ * 把扫描到的金币同步到 characters；只更新有变化、非手动、且快照时间不倒退的角色。
+ * 只写 `gold / gold_updated_at / gold_snapshot_at / updated_at`，不动 `gold_included` 与 `gold_manual`。
  */
 function applyGoldEntries(db: Db, entries: GameGoldEntry[]): number {
   if (entries.length === 0) return 0
 
   const characters = db
-    .prepare("SELECT id, name, server, COALESCE(role_dir, '') AS roleDir, COALESCE(gold, 0) AS gold FROM characters")
-    .all() as Array<{ id: number; name: string; server: string; roleDir: string; gold: number }>
+    .prepare(
+      `SELECT id, name, server, COALESCE(role_dir, '') AS roleDir,
+              COALESCE(gold, 0) AS gold, COALESCE(gold_manual, 0) AS goldManual,
+              gold_snapshot_at AS goldSnapshotAt
+         FROM characters`
+    )
+    .all() as Array<{
+    id: number
+    name: string
+    server: string
+    roleDir: string
+    gold: number
+    goldManual: number
+    goldSnapshotAt: string | null
+  }>
 
   const update = db.prepare(
-    'UPDATE characters SET gold = ?, gold_updated_at = ?, updated_at = ? WHERE id = ?'
+    `UPDATE characters
+        SET gold = ?, gold_updated_at = ?, gold_snapshot_at = ?, updated_at = ?
+      WHERE id = ? AND COALESCE(gold_manual, 0) = 0`
   )
   const now = new Date().toISOString()
   let changed = 0
 
   for (const entry of entries) {
-    const hits = characters.filter((character) => {
-      if (entry.guid && character.roleDir) {
-        return character.roleDir === entry.guid || character.roleDir.startsWith(`${entry.guid}@`)
-      }
-      if (!entry.name) return false
-      if (character.name !== entry.name) return false
-      if (!entry.server) return true
-      return character.server === entry.server
-    })
+    if (!Number.isInteger(entry.gold) || entry.gold < 0 || entry.gold > MAX_CHARACTER_GOLD) continue
+    // 有 guid 只认 role_dir 精确匹配（绝不按名字/区服兜底，避免同名或占位角色串值）
+    const hits = entry.guid
+      ? characters.filter(
+          (character) =>
+            character.roleDir === entry.guid || character.roleDir.startsWith(`${entry.guid}@`)
+        )
+      : entry.name
+        ? characters.filter(
+            (character) =>
+              character.name === entry.name &&
+              (!entry.server || character.server === entry.server)
+          )
+        : []
+
     for (const character of hits) {
-      if (character.gold === entry.gold) continue
-      const info = update.run(entry.gold, now, now, character.id)
+      if (character.goldManual === 1) continue
+      const incomingAt = entry.snapshotAt ?? null
+      if (isSnapshotTooOld(character.goldSnapshotAt, incomingAt)) continue
+      const sameGold = character.gold === entry.gold
+      const sameTime = (character.goldSnapshotAt ?? null) === incomingAt
+      if (sameGold && sameTime) continue
+      const info = update.run(entry.gold, now, incomingAt, now, character.id)
       if (info.changes > 0) {
         character.gold = entry.gold
+        character.goldSnapshotAt = incomingAt
         changed += 1
       }
     }
@@ -416,7 +521,9 @@ export function syncCharacterGoldFromGame(db: Db, dataDir: string): number {
 
 /** 仅同步当前在线角色的金币（在线期间定时调用，避免每次全量扫描） */
 export function syncCharacterGoldForGuid(db: Db, dataDir: string, guid: string): number {
-  const gold = readCharacterGoldFromGame(dataDir, guid)
-  if (gold === null) return 0
-  return applyGoldEntries(db, [{ guid, name: '', server: '', gold }])
+  const snapshot = readCharacterGoldSnapshot(dataDir, guid)
+  if (!snapshot) return 0
+  return applyGoldEntries(db, [
+    { guid, name: '', server: '', gold: snapshot.gold, snapshotAt: snapshot.snapshotAt }
+  ])
 }

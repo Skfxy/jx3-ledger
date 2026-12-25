@@ -5,7 +5,6 @@ import type {
   CharacterRow,
   CharacterSchoolResult,
   DeleteResult,
-  EditLogEntry,
   EditResult,
   ExportRequest,
   ExportResult,
@@ -13,7 +12,6 @@ import type {
   LedgerSummary,
   ManualRaidResult,
   RaidDetailData,
-  RaidDetailRow,
   RaidExpenses,
   RaidFilter,
   RaidPage,
@@ -23,18 +21,12 @@ import { getDatabaseHandle } from '@main/database/runtime'
 import { createManualRaid, getLedgerSummary, listRaids } from '@main/services/ledger-store'
 import { listRaidExpenses, queryCharacters, queryRaids, queryStatistics } from '@main/services/ledger-query'
 import { queryRaidDetail } from '@main/services/raid-detail'
-import {
-  adjustRaidTotals,
-  listRaidDetails,
-  listRecentEdits,
-  mergeRaids,
-  splitRaid,
-  undoEdit
-} from '@main/services/ledger-edit'
+import { adjustRaidTotals } from '@main/services/ledger-edit'
 import { refreshTraySummary } from '@main/services/tray'
 import { exportLedger } from '@main/services/export-ledger'
 import { setCharacterSchool } from '@main/services/character-school'
-import { setCharacterGold, setCharacterGoldIncluded } from '@main/services/character-gold'
+import { setCharacterGold, setCharacterGoldAuto, setCharacterGoldIncluded } from '@main/services/character-gold'
+import { clearGoldSnapshotCache } from '@main/services/role-gold-sync'
 import { deleteCharacter, deleteRaid } from '@main/services/ledger-delete'
 import { getMainWindow } from '@main/window'
 
@@ -103,6 +95,27 @@ export function registerLedgerIpc(): void {
       return result
     } catch (error) {
       console.error('[character] 写金币失败:', error)
+      return { ok: false, reason: 'not-found' }
+    }
+  })
+
+  ipcMain.handle(IPC.CHARACTER_GOLD_AUTO_SET, (_event, payload: unknown) => {
+    const db = getDatabaseHandle()?.db
+    if (!db) return { ok: false, reason: 'not-found' }
+    const input = (payload ?? {}) as { characterId?: unknown }
+    const characterId = Number(input.characterId)
+    if (!Number.isInteger(characterId) || characterId <= 0) {
+      return { ok: false, reason: 'not-found' }
+    }
+    try {
+      const result = setCharacterGoldAuto(db, characterId)
+      if (result.ok) {
+        clearGoldSnapshotCache()
+        notifyLedgerChanged()
+      }
+      return result
+    } catch (error) {
+      console.error('[character] 恢复金币自动同步失败:', error)
       return { ok: false, reason: 'not-found' }
     }
   })
@@ -195,17 +208,6 @@ export function registerLedgerIpc(): void {
     }
   })
 
-  ipcMain.handle(IPC.LEDGER_RAID_DETAILS, (_event, raidId: unknown): RaidDetailRow[] => {
-    const db = getDatabaseHandle()?.db
-    if (!db || !isId(raidId)) return []
-    try {
-      return listRaidDetails(db, raidId)
-    } catch (error) {
-      console.error('[ledger] 读取明细失败:', error)
-      return []
-    }
-  })
-
   ipcMain.handle(IPC.LEDGER_RAID_DETAIL, (_event, raidId: unknown): RaidDetailData | null => {
     const db = getDatabaseHandle()?.db
     if (!db || !isId(raidId)) return null
@@ -244,49 +246,6 @@ export function registerLedgerIpc(): void {
       return result
     }
   )
-
-  ipcMain.handle(IPC.LEDGER_MERGE, (_event, keepId: unknown, mergeId: unknown): EditResult => {
-    const db = getDatabaseHandle()?.db
-    if (!db) return { ok: false, reason: '数据库还没就绪' }
-    if (!isId(keepId) || !isId(mergeId)) return { ok: false, reason: '参数不合法' }
-    const result = mergeRaids(db, keepId, mergeId)
-    if (result.ok) notifyLedgerChanged()
-    return result
-  })
-
-  ipcMain.handle(
-    IPC.LEDGER_SPLIT,
-    (_event, raidId: unknown, lootIds: unknown, accountIds: unknown): EditResult => {
-      const db = getDatabaseHandle()?.db
-      if (!db) return { ok: false, reason: '数据库还没就绪' }
-      if (!isId(raidId) || !isIdList(lootIds) || !isIdList(accountIds)) {
-        return { ok: false, reason: '参数不合法' }
-      }
-      const result = splitRaid(db, raidId, lootIds, accountIds)
-      if (result.ok) notifyLedgerChanged()
-      return result
-    }
-  )
-
-  ipcMain.handle(IPC.LEDGER_UNDO, (_event, logId: unknown): EditResult => {
-    const db = getDatabaseHandle()?.db
-    if (!db) return { ok: false, reason: '数据库还没就绪' }
-    if (!isId(logId)) return { ok: false, reason: '参数不合法' }
-    const result = undoEdit(db, logId)
-    if (result.ok) notifyLedgerChanged()
-    return result
-  })
-
-  ipcMain.handle(IPC.LEDGER_RECENT_EDITS, (): EditLogEntry[] => {
-    const db = getDatabaseHandle()?.db
-    if (!db) return []
-    try {
-      return listRecentEdits(db)
-    } catch (error) {
-      console.error('[ledger] 读取操作记录失败:', error)
-      return []
-    }
-  })
 
   ipcMain.handle(IPC.LEDGER_DELETE, (_event, raidId: unknown): DeleteResult => {
     const db = getDatabaseHandle()?.db
@@ -346,10 +305,6 @@ function isId(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value > 0
 }
 
-function isIdList(value: unknown): value is number[] {
-  return Array.isArray(value) && value.every(isId)
-}
-
 /** 查询条件只接受普通对象；数组、null、字符串一律当没传 */
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -374,7 +329,7 @@ function readRange(input: unknown): { from?: string; to?: string } {
   return { from, to }
 }
 
-/** 主进程导入完成后通知界面刷新；窗口还没建好时静默跳过 */
+/** 主进程自动记账完成后通知界面刷新；窗口还没建好时静默跳过 */
 export function notifyLedgerChanged(): void {
   // 顺手刷新托盘 tooltip：它是"不打开窗口也能看见今天赚了多少"的唯一地方
   refreshTraySummary()

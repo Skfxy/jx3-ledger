@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { GameDirCheck } from '@shared/types'
 
-/** 五项校验结论的统一样式：向导与设置页共用，避免两处文案/配色跑偏 */
+/** 目录校验结论的统一样式：向导与设置页共用，避免两处文案/配色跑偏 */
 defineProps<{ checks: GameDirCheck[] }>()
 </script>
 

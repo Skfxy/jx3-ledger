@@ -1,5 +1,9 @@
 import type Database from 'better-sqlite3'
 import { plainName, presenceDbPath, readPresence } from '@main/services/character-presence'
+import {
+  isPlaceholderCharacterName,
+  resolveRoleInfoFromDir
+} from '@main/services/character-repair'
 import { ChatlogLedger } from '@main/services/chatlog-ledger'
 import type { ChatlogCharacter, ChatlogOutcome } from '@main/services/chatlog-ledger'
 import { ChatlogWatcher } from '@main/services/chatlog-watcher'
@@ -82,14 +86,16 @@ export function startChatlogIngest(options: ChatlogIngestOptions): ChatlogIngest
   const detected = new Map<string, ChatlogCharacter>()
 
   const loadCharacters = (): void => {
+    loadedAt = Date.now()
     const dbFile = presenceDbPath(options.dataDir)
     if (!dbFile) return
     const rows = readPresence(dbFile)
     if (rows.length === 0) return
     index = new Map(
-      rows.map((row) => [row.guid, { name: plainName(row), server: row.server || '未知' }])
+      rows
+        .filter((row) => !isPlaceholderCharacterName(plainName(row)))
+        .map((row) => [row.guid, { name: plainName(row), server: row.server || '未知' }])
     )
-    loadedAt = Date.now()
   }
 
   loadCharacters()
@@ -99,6 +105,10 @@ export function startChatlogIngest(options: ChatlogIngestOptions): ChatlogIngest
     if (detectedHit) return detectedHit
 
     const guid = characterKey.split('@')[0] ?? characterKey
+    // 最直接也最稳：角色自己的 info.jx3dat 就写着当前区的真名和区服
+    const fromInfo = resolveRoleInfoFromDir(options.dataDir, characterKey)
+    if (fromInfo) return fromInfo
+
     const hit = index.get(guid)
     if (hit) return hit
     // 新角色第一次出现时补读一次；5 分钟内不要反复读盘
@@ -199,6 +209,5 @@ export function startChatlogIngest(options: ChatlogIngestOptions): ChatlogIngest
   }
 
   activeIngest = handle
-  watcher.start(options.dataDir)
   return handle
 }

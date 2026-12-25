@@ -10,7 +10,6 @@ import type {
   CurrentRoleInfo,
   DeleteResult,
   EnvReportResult,
-  EditLogEntry,
   EditResult,
   ErrorLogInfo,
   ErrorReportInput,
@@ -24,7 +23,6 @@ import type {
   ManualRaidInput,
   ManualRaidResult,
   RaidDetailData,
-  RaidDetailRow,
   RaidExpenses,
   RaidFilter,
   RaidPage,
@@ -63,7 +61,7 @@ const api = {
     get: (): Promise<ConfigSummary> => ipcRenderer.invoke(IPC.CONFIG_GET),
     /** 弹系统目录选择框；用户取消返回 null */
     pickDirectory: (): Promise<string | null> => ipcRenderer.invoke(IPC.CONFIG_PICK_DIRECTORY),
-    /** 检查一个目录：定位 MY#DATA + 五项校验，不落盘 */
+    /** 检查一个目录：定位 MY#DATA + 四项校验，不落盘 */
     inspectDir: (target: string): Promise<GameDirInspection> =>
       ipcRenderer.invoke(IPC.CONFIG_INSPECT_DIR, target),
     /** 保存（或覆盖）唯一的游戏目录 */
@@ -112,28 +110,15 @@ const api = {
         if (notifySoundHandler === handler) notifySoundHandler = null
       }
     },
-    /** 一场副本的明细（掉落 + 收支），拆分对话框用 */
-    raidDetails: (raidId: number): Promise<RaidDetailRow[]> =>
-      ipcRenderer.invoke(IPC.LEDGER_RAID_DETAILS, raidId),
     /** 场次详情页：标题 + 指标 + 收支 + 聊天来源时间线 */
     raidDetail: (raidId: number): Promise<RaidDetailData | null> =>
       ipcRenderer.invoke(IPC.LEDGER_RAID_DETAIL, raidId),
     /** 一场里本角色买下的东西，账本列表的支出下钻用 */
     expenses: (raidId: number): Promise<RaidExpenses> =>
       ipcRenderer.invoke(IPC.LEDGER_RAID_EXPENSES, raidId),
-    /** 把 mergeId 整场并入 keepId；返回失败原因给界面直接显示 */
-    merge: (keepId: number, mergeId: number): Promise<EditResult> =>
-      ipcRenderer.invoke(IPC.LEDGER_MERGE, keepId, mergeId),
     /** 行内改账：把一场的收入或支出改成新值（单位金） */
     adjust: (raidId: number, field: 'income' | 'expense', value: number): Promise<EditResult> =>
       ipcRenderer.invoke(IPC.LEDGER_ADJUST, raidId, field, value),
-    /** 从一场里拆出所选明细，新建一条草稿场次 */
-    split: (raidId: number, lootIds: number[], accountIds: number[]): Promise<EditResult> =>
-      ipcRenderer.invoke(IPC.LEDGER_SPLIT, raidId, lootIds, accountIds),
-    /** 撤销一次改账（按 edit_logs 的快照还原） */
-    undo: (logId: number): Promise<EditResult> => ipcRenderer.invoke(IPC.LEDGER_UNDO, logId),
-    /** 最近的操作记录 */
-    recentEdits: (): Promise<EditLogEntry[]> => ipcRenderer.invoke(IPC.LEDGER_RECENT_EDITS),
     /** 人工记一笔；失败原因原样返回给表单显示 */
     createManual: (input: ManualRaidInput): Promise<ManualRaidResult> =>
       ipcRenderer.invoke(IPC.LEDGER_MANUAL_CREATE, input),
@@ -150,6 +135,9 @@ const api = {
     /** 写入背包金币（单位：金） */
     setGold: (characterId: number, gold: number): Promise<CharacterGoldResult> =>
       ipcRenderer.invoke(IPC.CHARACTER_GOLD_SET, { characterId, gold }),
+    /** 恢复自动读取（解除手动值锁定） */
+    setGoldAuto: (characterId: number): Promise<CharacterGoldResult> =>
+      ipcRenderer.invoke(IPC.CHARACTER_GOLD_AUTO_SET, { characterId }),
     /** 切换该角色是否计入背包金币合计 */
     setGoldIncluded: (characterId: number, included: boolean): Promise<CharacterGoldResult> =>
       ipcRenderer.invoke(IPC.CHARACTER_GOLD_INCLUDED_SET, { characterId, included }),
